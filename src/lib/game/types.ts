@@ -80,6 +80,7 @@ export interface CollectionEvent {
 
 export interface GameState {
   cash: number;
+  peakCash: number;
   debt: number;
   initialDebt: number;
   yakuzaFunds: number;

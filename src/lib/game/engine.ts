@@ -111,6 +111,7 @@ export function createMachine(id: number): MachineState {
 export function createInitialGameState(): GameState {
   return {
     cash: INITIAL_CASH,
+    peakCash: INITIAL_CASH,
     debt: INITIAL_DEBT,
     initialDebt: INITIAL_DEBT,
     yakuzaFunds: INITIAL_YAKUZA_FUNDS,
@@ -130,6 +131,22 @@ export function createInitialGameState(): GameState {
     endingSeen: false,
     muted: false,
   };
+}
+
+export function updatePeakCash(state: GameState): void {
+  if (state.cash > state.peakCash) {
+    state.peakCash = state.cash;
+  }
+}
+
+export function isUpgradeUnlocked(
+  peakCash: number,
+  cost: number | null,
+  currentLevel: number,
+): boolean {
+  if (currentLevel > 0) return true;
+  if (cost === null) return true;
+  return peakCash >= Math.floor(cost * 0.25);
 }
 
 export function getMachineBet(machine: MachineState): number {
@@ -212,6 +229,7 @@ export function judgeHand(player: Hand, cpu: Hand): Outcome {
 export function pickUpYen(state: GameState, amount = 1): CollectionEvent | null {
   state.cash += amount;
   state.totalPickedUpYen += amount;
+  updatePeakCash(state);
   return checkAndApplyCollection(state);
 }
 
@@ -327,6 +345,7 @@ export function playMachine(
   };
 
   machine.lastResult = result;
+  updatePeakCash(state);
   rollNextCpuState(machine, rng);
   const collection = checkAndApplyCollection(state);
 
@@ -450,6 +469,7 @@ export function claimLuckyEvent(
     }
   }
 
+  updatePeakCash(state);
   const collection = checkAndApplyCollection(state);
   return {
     kind,

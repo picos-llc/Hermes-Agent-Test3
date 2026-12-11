@@ -464,6 +464,7 @@
       machines={game.machines}
       selectedMachineId={selectedMachine.id}
       cash={game.cash}
+      peakCash={game.peakCash}
       {nextMachineCost}
       onSelect={(id) => (game.selectedMachineId = id)}
       onBuyMachine={handleBuyMachine}
@@ -472,7 +473,7 @@
     <!-- 中央: 所持金カウンター + メイン筐体 -->
     <div class="flex flex-col items-center gap-3">
       <div
-        class="grid w-full max-w-[580px] grid-cols-1 gap-3 rounded-2xl bg-gradient-to-r from-zinc-900/95 to-neutral-950/95 px-5 py-3 shadow-[0_12px_30px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.08)] sm:grid-cols-[1fr_auto]"
+        class="grid w-full max-w-[580px] grid-cols-1 gap-3 border-2 border-zinc-700 bg-gradient-to-r from-zinc-900/95 to-neutral-950/95 px-5 py-3 shadow-[0_12px_30px_rgba(0,0,0,0.75)] sm:grid-cols-[1fr_auto]"
       >
         <div>
           <div class="flex items-baseline gap-2.5">
@@ -510,7 +511,7 @@
         <button
           type="button"
           onclick={handlePickUp}
-          class="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-slate-200 to-slate-400 px-4 py-2.5 text-sm font-black text-slate-900 shadow-[0_4px_0_#475569] hover:brightness-105 active:translate-y-0.5 active:shadow-none transition cursor-pointer"
+          class="flex items-center justify-center gap-2 bg-gradient-to-b from-slate-200 to-slate-400 px-4 py-2.5 text-sm font-black text-slate-900 shadow-[0_4px_0_#475569] hover:brightness-105 active:translate-y-0.5 active:shadow-none transition cursor-pointer"
         >
           <HandCoins class="h-5 w-5 text-slate-800" />
           床の1円を拾う
@@ -531,6 +532,7 @@
     <UpgradeShop
       machine={selectedMachine}
       cash={game.cash}
+      peakCash={game.peakCash}
       luckyAutoCatchLevel={game.luckyAutoCatchLevel}
       onUpgrade={handleUpgrade}
       onUpgradeAutoSensorSync={handleUpgradeAutoSensorSync}
