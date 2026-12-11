@@ -13,6 +13,7 @@ import {
   getNextMachineCost,
   getUpgradeCost,
   isGameCleared,
+  isUpgradeUnlocked,
   pickUpYen,
   playMachine,
   purchaseNewMachine,
@@ -117,6 +118,22 @@ describe("Jankenman Core Engine", () => {
     const { plays } = tickGame(state, 50);
     expect(plays).toHaveLength(1);
     expect(plays[0].outcome).toBe("win");
+  });
+
+  it("段階アンロック: peakCashがコストの25%未満の未取得アップデートは非表示、超えると出現する", () => {
+    const state = createInitialGameState();
+    expect(state.peakCash).toBe(10);
+    // ルーレットLv1(25円)は 25*0.25=6 <= 10 なので最初から表示
+    expect(isUpgradeUnlocked(state.peakCash, 25, 0)).toBe(true);
+    // 投入硬貨5円(120円)は 120*0.25=30 > 10 なので最初は非表示
+    expect(isUpgradeUnlocked(state.peakCash, 120, 0)).toBe(false);
+
+    // 1円を20枚拾ってpeakCash=30にするとアンロック
+    for (let i = 0; i < 20; i++) pickUpYen(state, 1);
+    expect(state.peakCash).toBe(30);
+    expect(isUpgradeUnlocked(state.peakCash, 120, 0)).toBe(true);
+    // すでにLv1以上ならpeakCashに関わらず表示
+    expect(isUpgradeUnlocked(0, 1000, 1)).toBe(true);
   });
 
   it("金額フォーマットが億・万単位で正しく表示される", () => {
