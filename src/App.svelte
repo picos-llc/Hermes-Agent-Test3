@@ -377,31 +377,28 @@
     class="pointer-events-none fixed inset-0 z-0 bg-gradient-to-b from-slate-950/80 via-slate-950/65 to-slate-950/95"
   ></div>
 
-  <!-- 上部ステータスバー -->
-  <header class="relative z-10 border-b border-slate-800/80 bg-slate-900/85 px-4 py-3 backdrop-blur-md">
-    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
+  <!-- 上部ステータスバー（電光掲示板風） -->
+  <header class="relative z-10 bg-gradient-to-b from-black/95 to-zinc-950/85 px-6 py-3 shadow-[0_8px_30px_rgba(0,0,0,0.8)] backdrop-blur-md">
+    <div class="mx-auto flex w-full flex-wrap items-center justify-between gap-4">
       <div>
-        <div class="flex items-center gap-2">
-          <h1 class="text-lg font-black tracking-tight text-amber-400 drop-shadow">
+        <div class="flex items-center gap-2.5">
+          <h1 class="text-xl font-black tracking-wider text-yellow-400 drop-shadow-[0_2px_0_#450a0a]">
             ジャンケンマン 闇金逆襲エディション
           </h1>
-          <span class="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
+          <span class="rounded bg-black/70 px-2.5 py-0.5 font-mono text-xs font-bold text-amber-300 shadow-inner">
             {formatDuration(game.elapsedMs)}
           </span>
         </div>
-        <p class="text-xs text-slate-400">
-          罠にはめられた借金1,000万円を返し、闇金の総資金100億円をむしり取れ！
-        </p>
       </div>
 
       <!-- 借金 & 闇金資金ゲージ -->
-      <div class="flex flex-1 flex-wrap items-center justify-end gap-4">
-        <div class="min-w-48 flex-1 max-w-xs">
-          <div class="flex justify-between text-xs font-bold">
+      <div class="flex flex-1 flex-wrap items-center justify-end gap-5">
+        <div class="min-w-52 flex-1 max-w-xs">
+          <div class="flex justify-between text-xs font-black">
             <span class="text-rose-400">借金残高</span>
-            <span>{game.debt === 0 ? "完済！" : formatYen(game.debt)}</span>
+            <span class="font-mono">{game.debt === 0 ? "完済！" : formatYen(game.debt)}</span>
           </div>
-          <div class="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+          <div class="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-black/80 shadow-inner">
             <div
               class="h-full bg-gradient-to-r from-rose-500 to-emerald-400 transition-all"
               style="width: {debtProgress}%"
@@ -409,21 +406,21 @@
           </div>
         </div>
 
-        <div class="flex min-w-60 flex-1 max-w-xs items-center gap-2.5">
+        <div class="flex min-w-64 flex-1 max-w-sm items-center gap-3">
           <img
             src="{baseUrl}images/yakuza-boss.webp"
             alt="闇金オーナー"
-            class="h-10 w-10 shrink-0 rounded-full border-2 border-fuchsia-500 object-cover shadow-[0_0_10px_rgba(217,70,239,0.5)]"
+            class="h-11 w-11 shrink-0 rounded-full object-cover ring-2 ring-fuchsia-500 shadow-[0_0_15px_rgba(217,70,239,0.55)]"
           />
           <div class="flex-1">
-            <div class="flex justify-between text-xs font-bold">
+            <div class="flex justify-between text-xs font-black">
               <span class="inline-flex items-center gap-1 text-fuchsia-400">
                 <Building2 class="h-3.5 w-3.5" />
                 闇金の総資金
               </span>
-              <span>{game.yakuzaFunds === 0 ? "廃業！" : formatYen(game.yakuzaFunds)}</span>
+              <span class="font-mono">{game.yakuzaFunds === 0 ? "廃業！" : formatYen(game.yakuzaFunds)}</span>
             </div>
-            <div class="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div class="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-black/80 shadow-inner">
               <div
                 class="h-full bg-gradient-to-r from-fuchsia-500 to-amber-400 transition-all"
                 style="width: {100 - yakuzaProgress}%"
@@ -437,7 +434,7 @@
             type="button"
             onclick={toggleMute}
             aria-label={game.muted ? "音声をオンにする" : "音声をミュートする"}
-            class="rounded-lg border border-slate-700 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700 cursor-pointer"
+            class="rounded-lg bg-zinc-800/90 p-2 text-slate-300 shadow hover:bg-zinc-700 cursor-pointer"
           >
             {#if game.muted}
               <VolumeX class="h-4 w-4" />
@@ -449,7 +446,7 @@
             type="button"
             onclick={handleResetGame}
             aria-label="最初からやり直す"
-            class="rounded-lg border border-slate-700 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700 cursor-pointer"
+            class="rounded-lg bg-zinc-800/90 p-2 text-slate-300 shadow hover:bg-zinc-700 cursor-pointer"
           >
             <RotateCcw class="h-4 w-4" />
           </button>
@@ -458,9 +455,9 @@
     </div>
   </header>
 
-  <!-- メイン3カラム -->
+  <!-- メイン3カラム（PC画面全体を大きく使用） -->
   <main
-    class="relative z-10 mx-auto grid max-w-7xl grid-cols-1 gap-4 p-4 lg:grid-cols-[260px_1fr_340px]"
+    class="relative z-10 grid w-full grid-cols-1 items-start gap-5 px-6 py-4 lg:grid-cols-[290px_minmax(520px,1fr)_370px]"
   >
     <!-- 左: 所有台リスト -->
     <MachineList
@@ -472,29 +469,29 @@
       onBuyMachine={handleBuyMachine}
     />
 
-    <!-- 中央: 所持金 + 取り立て警戒 + 1円拾い + メイン筐体 -->
-    <div class="flex flex-col gap-3">
+    <!-- 中央: 所持金カウンター + メイン筐体 -->
+    <div class="flex flex-col items-center gap-3">
       <div
-        class="grid grid-cols-1 gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/85 p-4 backdrop-blur sm:grid-cols-[1fr_auto]"
+        class="grid w-full max-w-[580px] grid-cols-1 gap-3 rounded-2xl bg-gradient-to-r from-zinc-900/95 to-neutral-950/95 px-5 py-3 shadow-[0_12px_30px_rgba(0,0,0,0.7),inset_0_1px_0_rgba(255,255,255,0.08)] sm:grid-cols-[1fr_auto]"
       >
         <div>
-          <div class="flex items-baseline gap-2">
-            <span class="text-xs font-bold text-slate-400">現在の所持金</span>
-            <span class="text-2xl font-black tracking-tight text-amber-300">
+          <div class="flex items-baseline gap-2.5">
+            <span class="text-xs font-bold text-slate-400">手持ち現金</span>
+            <span class="font-mono text-2xl font-black tracking-tight text-amber-300">
               {formatYen(game.cash)}
             </span>
           </div>
 
           {#if collectionRule}
-            <div class="mt-2">
+            <div class="mt-1.5">
               <div class="flex items-center justify-between text-[11px]">
                 <span class="inline-flex items-center gap-1 font-bold {collectionProgress >= 80 ? 'text-rose-400' : 'text-slate-400'}">
                   <AlertTriangle class="h-3.5 w-3.5" />
-                  取り立てライン ({formatYen(collectionRule.threshold)} で -{formatYen(collectionRule.collect)})
+                  取り立てライン ({formatYen(collectionRule.threshold)} → -{formatYen(collectionRule.collect)})
                 </span>
                 <span class="font-mono text-slate-300">{collectionProgress.toFixed(0)}%</span>
               </div>
-              <div class="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-black/80">
                 <div
                   class="h-full transition-all {collectionProgress >= 80
                     ? 'bg-rose-500'
@@ -504,8 +501,8 @@
               </div>
             </div>
           {:else}
-            <p class="mt-2 text-xs font-bold text-emerald-400">
-              借金完済済み！取り立ての心配なし — 100億円を根こそぎ奪え！
+            <p class="mt-1.5 text-xs font-black text-emerald-400">
+              借金完済！100億円を根こそぎ奪い尽くせ！
             </p>
           {/if}
         </div>
@@ -513,10 +510,10 @@
         <button
           type="button"
           onclick={handlePickUp}
-          class="flex items-center justify-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/20 px-4 py-3 text-sm font-black text-amber-300 hover:bg-amber-500/30 active:scale-95 transition cursor-pointer"
+          class="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-b from-slate-200 to-slate-400 px-4 py-2.5 text-sm font-black text-slate-900 shadow-[0_4px_0_#475569] hover:brightness-105 active:translate-y-0.5 active:shadow-none transition cursor-pointer"
         >
-          <HandCoins class="h-5 w-5" />
-          床の1円を拾う (+1円)
+          <HandCoins class="h-5 w-5 text-slate-800" />
+          床の1円を拾う
         </button>
       </div>
 

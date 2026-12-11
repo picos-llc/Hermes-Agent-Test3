@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus, Cpu, Flame } from "lucide-svelte";
+  import { Cpu, Flame, Plus } from "lucide-svelte";
   import {
     AUTO_INTERVALS_MS,
     BET_COUNTS,
@@ -28,14 +28,17 @@
   }: Props = $props();
 </script>
 
+<!-- ゲーセンのシマ（設置筐体セレクターラック） -->
 <aside
-  class="flex flex-col gap-2.5 rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5"
+  class="flex flex-col gap-3 rounded-2xl bg-gradient-to-b from-zinc-900/95 to-neutral-950/95 p-4 shadow-[0_16px_40px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)]"
 >
   <div class="flex items-center justify-between">
-    <h2 class="text-sm font-bold text-slate-200">
-      所有台 ({machines.length} / {MAX_MACHINES})
+    <h2 class="text-sm font-black tracking-wider text-amber-400">
+      シマ稼働台 ({machines.length}/{MAX_MACHINES})
     </h2>
-    <span class="text-[11px] text-slate-400">台ごとに魔改造可能</span>
+    <span class="rounded bg-black/50 px-2 py-0.5 text-[10px] font-bold text-slate-400">
+      個別チューニング
+    </span>
   </div>
 
   <div class="flex flex-col gap-2">
@@ -47,38 +50,55 @@
       <button
         type="button"
         onclick={() => onSelect(m.id)}
-        class="w-full rounded-xl border p-2.5 text-left transition cursor-pointer {selected
-          ? 'border-amber-400 bg-amber-500/15 shadow-[0_0_12px_rgba(245,158,11,0.2)]'
-          : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'}"
+        class="group relative flex w-full items-center gap-3 rounded-xl p-2.5 text-left transition cursor-pointer {selected
+          ? 'bg-gradient-to-r from-amber-500/25 via-amber-500/15 to-transparent ring-2 ring-amber-400 shadow-[0_0_20px_rgba(245,158,11,0.25)]'
+          : 'bg-black/45 hover:bg-black/70'}"
       >
-        <div class="flex items-center justify-between">
-          <span class="text-sm font-bold text-slate-100">{m.name}</span>
-          <div class="flex items-center gap-1">
-            {#if m.feverRemainingMs > 0}
-              <Flame class="h-3.5 w-3.5 text-yellow-400" />
-            {/if}
-            {#if autoMs !== null}
-              <span
-                class="inline-flex items-center gap-0.5 rounded {m.autoSensorSync ? 'bg-cyan-500/20 text-cyan-300' : 'bg-emerald-500/20 text-emerald-300'} px-1.5 py-0.5 text-[10px] font-bold"
-              >
-                <Cpu class="h-3 w-3" />
-                {m.autoSensorSync ? "AI連動" : "AUTO"}
-              </span>
-            {:else}
-              <span
-                class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400"
-              >
-                手動
-              </span>
-            {/if}
+        <!-- ミニ筐体シルエットアイコン -->
+        <div
+          class="flex h-11 w-9 shrink-0 flex-col items-center justify-between rounded-md border-2 {selected
+            ? 'border-yellow-400 bg-gradient-to-b from-rose-600 via-amber-500 to-amber-600'
+            : 'border-slate-700 bg-gradient-to-b from-slate-700 to-slate-800'} p-1 shadow"
+        >
+          <div class="h-3.5 w-full rounded-sm bg-black/85"></div>
+          <div class="flex gap-0.5">
+            <span class="h-1 w-1 rounded-full bg-rose-400"></span>
+            <span class="h-1 w-1 rounded-full bg-sky-400"></span>
+            <span class="h-1 w-1 rounded-full bg-emerald-400"></span>
           </div>
         </div>
-        <div class="mt-1 flex items-center justify-between text-xs text-slate-400">
-          <span>{coin.label} × {betCount} ({formatYen(getMachineBet(m))})</span>
-          <span>盤面Lv.{m.rouletteLevel}</span>
-        </div>
-        <div class="mt-1 text-[11px] text-amber-300/90">
-          稼ぎ: {formatYen(m.totalEarned)}
+
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-black text-slate-100">{m.name}</span>
+            <div class="flex items-center gap-1">
+              {#if m.feverRemainingMs > 0}
+                <Flame class="h-3.5 w-3.5 text-yellow-400" />
+              {/if}
+              {#if autoMs !== null}
+                <span
+                  class="inline-flex items-center gap-0.5 rounded {m.autoSensorSync
+                    ? 'bg-cyan-500/25 text-cyan-300'
+                    : 'bg-emerald-500/25 text-emerald-300'} px-1.5 py-0.5 text-[10px] font-black"
+                >
+                  <Cpu class="h-3 w-3" />
+                  {m.autoSensorSync ? "AI連動" : "AUTO"}
+                </span>
+              {:else}
+                <span class="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-400">
+                  手動
+                </span>
+              {/if}
+            </div>
+          </div>
+
+          <div class="mt-0.5 flex items-center justify-between text-[11px] text-slate-400">
+            <span>{coin.label}×{betCount} ({formatYen(getMachineBet(m))})</span>
+            <span>盤面Lv.{m.rouletteLevel}</span>
+          </div>
+          <div class="mt-0.5 text-[11px] font-bold text-amber-300/90">
+            {formatYen(m.totalEarned)}
+          </div>
         </div>
       </button>
     {/each}
@@ -89,19 +109,17 @@
       type="button"
       disabled={cash < nextMachineCost}
       onclick={onBuyMachine}
-      class="mt-1 flex items-center justify-between rounded-xl border border-fuchsia-500/50 bg-fuchsia-500/15 px-3 py-2.5 text-left text-xs font-bold text-fuchsia-200 hover:bg-fuchsia-500/25 disabled:cursor-not-allowed disabled:opacity-40 transition cursor-pointer"
+      class="mt-1 flex items-center justify-between rounded-xl bg-gradient-to-r from-fuchsia-700/80 to-purple-800/80 px-3.5 py-3 text-left text-xs font-black text-white shadow-lg hover:from-fuchsia-600 hover:to-purple-700 disabled:cursor-not-allowed disabled:opacity-40 transition cursor-pointer"
     >
       <span class="inline-flex items-center gap-1.5">
         <Plus class="h-4 w-4 shrink-0" />
-        {machines.length + 1}号機を増設（初期状態）
+        {machines.length + 1}号機を増設（1円玉）
       </span>
-      <span class="shrink-0 whitespace-nowrap text-amber-300">{formatYen(nextMachineCost)}</span>
+      <span class="shrink-0 whitespace-nowrap text-yellow-300">{formatYen(nextMachineCost)}</span>
     </button>
   {:else}
-    <div
-      class="mt-1 rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-center text-xs font-semibold text-amber-400"
-    >
-      全10台コンプリート！
+    <div class="mt-1 rounded-xl bg-amber-500/15 px-3 py-2 text-center text-xs font-black text-amber-300">
+      全10台フル稼働！
     </div>
   {/if}
 </aside>

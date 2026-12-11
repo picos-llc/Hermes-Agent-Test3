@@ -65,7 +65,7 @@
   const rows = $derived<UpgradeRow[]>([
     {
       kind: "coinTier",
-      title: "投入硬貨グレード",
+      title: "投入硬貨",
       current: coin.label,
       next: nextCoin ? nextCoin.label : null,
       cost: getUpgradeCost(machine, "coinTier"),
@@ -73,7 +73,7 @@
     },
     {
       kind: "betCountLevel",
-      title: "1回の投入枚数",
+      title: "投入枚数",
       current: `${betCount}枚`,
       next: nextBetCount ? `${nextBetCount}枚` : null,
       cost: getUpgradeCost(machine, "betCountLevel"),
@@ -81,7 +81,7 @@
     },
     {
       kind: "rouletteLevel",
-      title: "外周ルーレット魔改造",
+      title: "ルーレット盤面",
       current: `Lv.${machine.rouletteLevel} (最大×${Math.max(...ROULETTE_TABLES[machine.rouletteLevel])})`,
       next:
         machine.rouletteLevel + 1 < ROULETTE_TABLES.length
@@ -101,17 +101,17 @@
     {
       kind: "comboLevel",
       title: "連勝コンボ & FEVER",
-      current: `Lv.${machine.comboLevel} (+${machine.comboLevel * 5}%/連勝)`,
+      current: `Lv.${machine.comboLevel} (+${machine.comboLevel * 5}%/連)`,
       next:
         getUpgradeCost(machine, "comboLevel") !== null
-          ? `Lv.${machine.comboLevel + 1} (+${(machine.comboLevel + 1) * 5}%/連勝)`
+          ? `Lv.${machine.comboLevel + 1} (+${(machine.comboLevel + 1) * 5}%/連)`
           : null,
       cost: getUpgradeCost(machine, "comboLevel"),
       icon: "combo",
     },
     {
       kind: "sensorLevel",
-      title: "基盤解析センサー（次手予測）",
+      title: "基盤解析センサー",
       current: sensorSpec.label,
       next: nextSensorSpec ? nextSensorSpec.label : null,
       cost: getUpgradeCost(machine, "sensorLevel"),
@@ -120,23 +120,24 @@
   ]);
 </script>
 
+<!-- 裏メカニックの魔改造基板ボード -->
 <aside
-  class="flex flex-col gap-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-3.5"
+  class="flex flex-col gap-3 rounded-2xl bg-gradient-to-b from-zinc-900/95 to-neutral-950/95 p-4 shadow-[0_16px_40px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.08)]"
 >
-  <div class="flex items-center justify-between border-b border-slate-800 pb-2">
-    <h2 class="inline-flex items-center gap-1.5 text-sm font-bold text-amber-300">
+  <div class="flex items-center justify-between">
+    <h2 class="inline-flex items-center gap-1.5 text-sm font-black tracking-wider text-amber-400">
       <Wrench class="h-4 w-4" />
-      {machine.name} の魔改造
+      {machine.name} 魔改造ボード
     </h2>
-    <span class="text-[11px] text-slate-400">個別強化</span>
+    <span class="rounded bg-black/50 px-2 py-0.5 text-[10px] font-bold text-slate-400">
+      個別パーツ
+    </span>
   </div>
 
   <div class="flex flex-col gap-2">
     {#each rows as row (row.kind)}
       {@const affordable = row.cost !== null && cash >= row.cost}
-      <div
-        class="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5"
-      >
+      <div class="rounded-xl bg-black/45 p-2.5 shadow-inner">
         <div class="flex items-center justify-between">
           <span class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-200">
             {#if row.icon === "coin"}
@@ -154,7 +155,7 @@
             {/if}
             {row.title}
           </span>
-          <span class="text-[11px] text-slate-400">{row.current}</span>
+          <span class="text-[11px] font-bold text-slate-400">{row.current}</span>
         </div>
 
         {#if row.cost !== null && row.next !== null}
@@ -162,27 +163,25 @@
             type="button"
             disabled={!affordable}
             onclick={() => onUpgrade(row.kind)}
-            class="mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-bold transition cursor-pointer {affordable
-              ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-              : 'bg-slate-800 text-slate-500 cursor-not-allowed'}"
+            class="mt-1.5 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-black transition cursor-pointer {affordable
+              ? 'bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 shadow-[0_3px_0_#92400e] hover:brightness-110 active:translate-y-0.5 active:shadow-none'
+              : 'bg-slate-800/80 text-slate-500 cursor-not-allowed'}"
           >
             <span>→ {row.next}</span>
-            <span>{formatYen(row.cost)}</span>
+            <span class="shrink-0 whitespace-nowrap">{formatYen(row.cost)}</span>
           </button>
         {:else}
-          <div
-            class="mt-2 rounded-lg bg-slate-900 px-2.5 py-1 text-center text-[11px] font-bold text-emerald-400"
-          >
+          <div class="mt-1.5 rounded-lg bg-emerald-950/60 px-2.5 py-1 text-center text-[11px] font-black text-emerald-400">
             MAX 改造済み
           </div>
         {/if}
       </div>
     {/each}
 
-    <!-- 最終オプション: AIオート連動 -->
-    <div class="rounded-xl border border-cyan-500/40 bg-slate-950/80 p-2.5">
+    <!-- AIオート連動 -->
+    <div class="rounded-xl bg-cyan-950/35 p-2.5 shadow-inner">
       <div class="flex items-center justify-between">
-        <span class="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-300">
+        <span class="inline-flex items-center gap-1.5 text-xs font-black text-cyan-300">
           <Bot class="h-4 w-4 text-cyan-400" />
           AIオート連動（最終改造）
         </span>
@@ -190,13 +189,8 @@
           {machine.autoSensorSync ? "連動中" : "未搭載"}
         </span>
       </div>
-      <p class="mt-1 text-[11px] text-slate-400">
-        オート連打がセンサー予測を読んで最適手を自動選択します（要: オートLv1 &amp; センサーLv1）。
-      </p>
       {#if machine.autoSensorSync}
-        <div
-          class="mt-2 rounded-lg bg-cyan-950/60 px-2.5 py-1 text-center text-[11px] font-bold text-cyan-300"
-        >
+        <div class="mt-1.5 rounded-lg bg-cyan-900/50 px-2.5 py-1 text-center text-[11px] font-black text-cyan-200">
           AI連動稼働中
         </div>
       {:else}
@@ -206,91 +200,76 @@
           type="button"
           disabled={!canBuySync}
           onclick={onUpgradeAutoSensorSync}
-          class="mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-bold transition cursor-pointer {canBuySync
-            ? 'bg-cyan-500 text-slate-950 hover:bg-cyan-400'
-            : 'bg-slate-800 text-slate-500 cursor-not-allowed'}"
+          class="mt-1.5 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-black transition cursor-pointer {canBuySync
+            ? 'bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 shadow-[0_3px_0_#155e75]'
+            : 'bg-slate-800/80 text-slate-500 cursor-not-allowed'}"
         >
-          <span>{reqMet ? "連動チップ搭載" : "条件未達 (オート+センサー)"}</span>
-          <span>{formatYen(AUTO_SENSOR_SYNC_COST)}</span>
+          <span>{reqMet ? "センサー連動チップ" : "要: オート+センサー"}</span>
+          <span class="shrink-0 whitespace-nowrap">{formatYen(AUTO_SENSOR_SYNC_COST)}</span>
         </button>
       {/if}
     </div>
 
     <!-- ルーレット演出スキップ -->
-    <div class="rounded-xl border border-amber-500/30 bg-slate-950/80 p-2.5">
+    <div class="rounded-xl bg-amber-950/25 p-2.5 shadow-inner">
       <div class="flex items-center justify-between">
-        <span class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
+        <span class="inline-flex items-center gap-1.5 text-xs font-black text-amber-300">
           <FastForward class="h-4 w-4 text-amber-400" />
-          ルーレット演出スキップ
+          ルーレットスキップ
         </span>
         <span class="text-[11px] text-slate-400">
-          {machine.rouletteSkip ? "スキップON" : "通常演出"}
+          {machine.rouletteSkip ? "高速ON" : "通常演出"}
         </span>
       </div>
-      <p class="mt-1 text-[11px] text-slate-400">
-        勝利時のルーレット焦らし回転をカットして即座に配当確定します。
-      </p>
       {#if machine.rouletteSkip}
-        <div
-          class="mt-2 rounded-lg bg-amber-950/60 px-2.5 py-1 text-center text-[11px] font-bold text-amber-300"
-        >
-          高速処理チップ搭載済み
+        <div class="mt-1.5 rounded-lg bg-amber-900/40 px-2.5 py-1 text-center text-[11px] font-black text-amber-200">
+          高速処理チップ搭載
         </div>
       {:else}
         <button
           type="button"
           disabled={cash < ROULETTE_SKIP_COST}
           onclick={onUpgradeRouletteSkip}
-          class="mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-bold transition cursor-pointer {cash >=
+          class="mt-1.5 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-black transition cursor-pointer {cash >=
           ROULETTE_SKIP_COST
-            ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-            : 'bg-slate-800 text-slate-500 cursor-not-allowed'}"
+            ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow-[0_3px_0_#9a3412]'
+            : 'bg-slate-800/80 text-slate-500 cursor-not-allowed'}"
         >
-          <span>演出スキップを搭載</span>
-          <span>{formatYen(ROULETTE_SKIP_COST)}</span>
+          <span>演出カットを搭載</span>
+          <span class="shrink-0 whitespace-nowrap">{formatYen(ROULETTE_SKIP_COST)}</span>
         </button>
       {/if}
     </div>
   </div>
 
   <!-- 店舗共通の裏改造 -->
-  <div class="mt-1 border-t border-slate-800 pt-3">
-    <h3 class="mb-2 text-xs font-bold text-fuchsia-300">
-      裏カジノ設備（全店舗共通）
-    </h3>
-    <div class="rounded-xl border border-fuchsia-500/30 bg-slate-950/70 p-2.5">
-      <div class="flex items-center justify-between">
-        <span class="inline-flex items-center gap-1.5 text-xs font-bold text-slate-200">
-          <Eye class="h-4 w-4 text-fuchsia-400" />
-          ラッキー自動キャッチ
-        </span>
-        <span class="text-[11px] text-slate-400">
-          {luckyAutoCatchLevel >= 1 ? "稼働中" : "未導入"}
-        </span>
-      </div>
-      <p class="mt-1 text-[11px] text-slate-400">
-        出現した「黄金の闇金メダル」を自動で回収する監視ハック装置。
-      </p>
-      {#if luckyAutoCatchLevel === 0}
-        <button
-          type="button"
-          disabled={cash < LUCKY_AUTO_CATCH_COST}
-          onclick={onUpgradeLuckyAuto}
-          class="mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-bold transition cursor-pointer {cash >=
-          LUCKY_AUTO_CATCH_COST
-            ? 'bg-fuchsia-500 text-white hover:bg-fuchsia-400'
-            : 'bg-slate-800 text-slate-500 cursor-not-allowed'}"
-        >
-          <span>導入する</span>
-          <span>{formatYen(LUCKY_AUTO_CATCH_COST)}</span>
-        </button>
-      {:else}
-        <div
-          class="mt-2 rounded-lg bg-fuchsia-950/60 px-2.5 py-1 text-center text-[11px] font-bold text-fuchsia-300"
-        >
-          自動化済み（逃さず自動獲得）
-        </div>
-      {/if}
+  <div class="mt-1 rounded-xl bg-fuchsia-950/30 p-2.5 shadow-inner">
+    <div class="flex items-center justify-between">
+      <span class="inline-flex items-center gap-1.5 text-xs font-black text-fuchsia-300">
+        <Eye class="h-4 w-4 text-fuchsia-400" />
+        ラッキー自動キャッチ（全店）
+      </span>
+      <span class="text-[11px] text-slate-400">
+        {luckyAutoCatchLevel >= 1 ? "稼働中" : "未導入"}
+      </span>
     </div>
+    {#if luckyAutoCatchLevel === 0}
+      <button
+        type="button"
+        disabled={cash < LUCKY_AUTO_CATCH_COST}
+        onclick={onUpgradeLuckyAuto}
+        class="mt-1.5 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-black transition cursor-pointer {cash >=
+        LUCKY_AUTO_CATCH_COST
+          ? 'bg-gradient-to-r from-fuchsia-500 to-purple-600 text-white shadow-[0_3px_0_#701a75]'
+          : 'bg-slate-800/80 text-slate-500 cursor-not-allowed'}"
+      >
+        <span>監視ハック導入</span>
+        <span class="shrink-0 whitespace-nowrap">{formatYen(LUCKY_AUTO_CATCH_COST)}</span>
+      </button>
+    {:else}
+      <div class="mt-1.5 rounded-lg bg-fuchsia-900/40 px-2.5 py-1 text-center text-[11px] font-black text-fuchsia-200">
+        黄金メダル自動回収中
+      </div>
+    {/if}
   </div>
 </aside>
