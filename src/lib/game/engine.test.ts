@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  AUTO_SENSOR_SYNC_COST,
   INITIAL_DEBT,
   INITIAL_YAKUZA_FUNDS,
   LUCKY_AUTO_CATCH_COST,
@@ -17,6 +18,7 @@ import {
   purchaseNewMachine,
   spawnLuckyEvent,
   tickGame,
+  upgradeAutoSensorSync,
   upgradeLuckyAutoCatch,
   upgradeMachine,
 } from "./engine";
@@ -98,6 +100,23 @@ describe("Jankenman Core Engine", () => {
       predicted === "rock" ? "paper" : predicted === "scissors" ? "rock" : "scissors";
     const { result } = playMachine(state, 1, counter);
     expect(result?.outcome).toBe("win");
+  });
+
+  it("AIオート連動を搭載するとオート連打がセンサー予測を使って最適手を選ぶ", () => {
+    const state = createInitialGameState();
+    state.cash = 20_000_000;
+    // オートLv1 & センサーLv4 を搭載
+    expect(upgradeMachine(state, 1, "autoLevel")).toBe(true);
+    for (let i = 0; i < 4; i++) {
+      expect(upgradeMachine(state, 1, "sensorLevel")).toBe(true);
+    }
+    expect(upgradeAutoSensorSync(state, 1)).toBe(true);
+    expect(state.machines[0].autoSensorSync).toBe(true);
+
+    state.machines[0].autoCooldownMs = 10;
+    const { plays } = tickGame(state, 50);
+    expect(plays).toHaveLength(1);
+    expect(plays[0].outcome).toBe("win");
   });
 
   it("金額フォーマットが億・万単位で正しく表示される", () => {

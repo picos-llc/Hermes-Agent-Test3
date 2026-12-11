@@ -91,7 +91,9 @@
     <div class="flex items-center justify-between text-[11px] font-bold text-amber-200">
       <span>{machine.name}</span>
       <span class="rounded bg-black/40 px-2 py-0.5">
-        {autoInterval ? `AUTO ${(autoInterval / 1000).toFixed(2)}s` : "MANUAL"}
+        {autoInterval
+          ? `${machine.autoSensorSync ? "AI-AUTO" : "AUTO"} ${(autoInterval / 1000).toFixed(2)}s`
+          : "MANUAL"}
       </span>
     </div>
     <h2

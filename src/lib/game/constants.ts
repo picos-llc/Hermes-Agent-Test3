@@ -62,6 +62,7 @@ export const COMBO_COSTS = [
 
 // 基盤解析センサー（CPUの次手予測、Lv0〜Lv4）
 export const SENSOR_COSTS = [0, 100, 1_500, 25_000, 400_000] as const;
+export const AUTO_SENSOR_SYNC_COST = 5_000_000;
 export const SENSOR_SPECS = [
   { accuracy: 0, mode: null, label: "未搭載" },
   { accuracy: 65, mode: "exclude", label: "消去法 (65%)" },
