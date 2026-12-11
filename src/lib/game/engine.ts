@@ -19,6 +19,8 @@ import {
   MAX_MACHINES,
   ROULETTE_COSTS,
   ROULETTE_TABLES,
+  SENSOR_COSTS,
+  SENSOR_SPECS,
 } from "./constants";
 import type {
   CollectionEvent,
@@ -29,12 +31,58 @@ import type {
   MachineState,
   Outcome,
   PlayResult,
+  SensorHint,
   UpgradeKind,
 } from "./types";
 
 const HANDS: readonly Hand[] = ["rock", "scissors", "paper"];
 
+export function buildSensorHint(
+  cpuHand: Hand,
+  sensorLevel: number,
+  rng: () => number = Math.random,
+): SensorHint | null {
+  const spec = SENSOR_SPECS[sensorLevel];
+  if (!spec || spec.mode === null) return null;
+
+  const isAccurate = rng() * 100 < spec.accuracy;
+  const others = HANDS.filter((h) => h !== cpuHand);
+
+  if (spec.mode === "exclude") {
+    const hintedHand = isAccurate
+      ? others[Math.floor(rng() * others.length)]
+      : cpuHand;
+    return {
+      mode: "exclude",
+      hand: hintedHand,
+      accuracyPercent: spec.accuracy,
+    };
+  }
+
+  const hintedHand = isAccurate
+    ? cpuHand
+    : others[Math.floor(rng() * others.length)];
+  return {
+    mode: "predict",
+    hand: hintedHand,
+    accuracyPercent: spec.accuracy,
+  };
+}
+
+export function rollNextCpuState(
+  machine: MachineState,
+  rng: () => number = Math.random,
+): void {
+  machine.nextCpuHand = HANDS[Math.floor(rng() * 3)];
+  machine.nextHint = buildSensorHint(
+    machine.nextCpuHand,
+    machine.sensorLevel,
+    rng,
+  );
+}
+
 export function createMachine(id: number): MachineState {
+  const nextCpuHand = HANDS[Math.floor(Math.random() * 3)];
   return {
     id,
     name: `${id}号機`,
@@ -43,6 +91,9 @@ export function createMachine(id: number): MachineState {
     rouletteLevel: 0,
     autoLevel: 0,
     comboLevel: 0,
+    sensorLevel: 0,
+    nextCpuHand,
+    nextHint: null,
     winStreak: 0,
     feverGauge: 0,
     feverRemainingMs: 0,
@@ -114,6 +165,10 @@ export function getUpgradeCost(
     case "comboLevel": {
       const next = machine.comboLevel + 1;
       return next < COMBO_COSTS.length ? COMBO_COSTS[next] : null;
+    }
+    case "sensorLevel": {
+      const next = machine.sensorLevel + 1;
+      return next < SENSOR_COSTS.length ? SENSOR_COSTS[next] : null;
     }
   }
 }
@@ -201,7 +256,11 @@ export function playMachine(
   const isFever = machine.feverRemainingMs > 0;
 
   let cpuHand: Hand;
-  if (isFever && rng() < 0.45) {
+  if (playerHand !== undefined) {
+    // 手動プレイ時は事前抽選済みの nextCpuHand を使う（センサー予測と整合）
+    cpuHand = machine.nextCpuHand;
+  } else if (isFever && rng() < 0.45) {
+    // オートプレイ＋FEVER中は勝率アップ補正
     cpuHand =
       chosenHand === "rock"
         ? "scissors"
@@ -209,7 +268,7 @@ export function playMachine(
           ? "paper"
           : "rock";
   } else {
-    cpuHand = HANDS[Math.floor(rng() * 3)];
+    cpuHand = machine.nextCpuHand;
   }
 
   const outcome = judgeHand(chosenHand, cpuHand);
@@ -264,6 +323,7 @@ export function playMachine(
   };
 
   machine.lastResult = result;
+  rollNextCpuState(machine, rng);
   const collection = checkAndApplyCollection(state);
 
   return { result, collection };
@@ -284,6 +344,12 @@ export function upgradeMachine(
   machine[kind] += 1;
   if (kind === "autoLevel" && machine.autoLevel === 1) {
     machine.autoCooldownMs = AUTO_INTERVALS_MS[1] ?? 3000;
+  }
+  if (kind === "sensorLevel") {
+    machine.nextHint = buildSensorHint(
+      machine.nextCpuHand,
+      machine.sensorLevel,
+    );
   }
   return true;
 }

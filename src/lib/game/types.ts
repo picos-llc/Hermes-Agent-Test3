@@ -7,7 +7,14 @@ export type UpgradeKind =
   | "betCountLevel"
   | "rouletteLevel"
   | "autoLevel"
-  | "comboLevel";
+  | "comboLevel"
+  | "sensorLevel";
+
+export interface SensorHint {
+  mode: "exclude" | "predict";
+  hand: Hand;
+  accuracyPercent: number;
+}
 
 export type LuckyRewardKind = "jackpot_cash" | "all_fever";
 
@@ -50,6 +57,9 @@ export interface MachineState {
   rouletteLevel: number;
   autoLevel: number;
   comboLevel: number;
+  sensorLevel: number;
+  nextCpuHand: Hand;
+  nextHint: SensorHint | null;
   winStreak: number;
   feverGauge: number;
   feverRemainingMs: number;
