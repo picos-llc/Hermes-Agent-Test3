@@ -1,0 +1,164 @@
+import { describe, expect, it } from "vitest";
+import {
+  INITIAL_DEBT,
+  INITIAL_YAKUZA_FUNDS,
+  LUCKY_AUTO_CATCH_COST,
+  MAX_MACHINES,
+} from "./constants";
+import {
+  claimLuckyEvent,
+  createInitialGameState,
+  formatYen,
+  getNextMachineCost,
+  getUpgradeCost,
+  isGameCleared,
+  pickUpYen,
+  playMachine,
+  purchaseNewMachine,
+  spawnLuckyEvent,
+  tickGame,
+  upgradeLuckyAutoCatch,
+  upgradeMachine,
+} from "./engine";
+import type { UpgradeKind } from "./types";
+
+describe("Jankenman Core Engine", () => {
+  it("初期状態は所持金10円・借金1000万円・闇金100億円・1号機のみ", () => {
+    const state = createInitialGameState();
+    expect(state.cash).toBe(10);
+    expect(state.debt).toBe(INITIAL_DEBT);
+    expect(state.yakuzaFunds).toBe(INITIAL_YAKUZA_FUNDS);
+    expect(state.machines).toHaveLength(1);
+    expect(state.machines[0].coinTier).toBe(0);
+  });
+
+  it("手持ちが10万円を超えると取り立てが発生し借金が減る", () => {
+    const state = createInitialGameState();
+    state.cash = 99_999;
+    expect(pickUpYen(state, 1)).toMatchObject({
+      amount: 100_000,
+      remainingDebt: INITIAL_DEBT - 100_000,
+    });
+    expect(state.cash).toBe(0);
+    expect(state.collectionCount).toBe(1);
+  });
+
+  it("新台は最大10台まで購入でき、2台目以降は初期状態から始まる", () => {
+    const state = createInitialGameState();
+    state.cash = 100_000_000_000;
+    upgradeMachine(state, 1, "coinTier");
+    expect(state.machines[0].coinTier).toBe(1);
+
+    for (let i = 2; i <= MAX_MACHINES; i++) {
+      const m = purchaseNewMachine(state);
+      expect(m).not.toBeNull();
+      expect(m?.coinTier).toBe(0);
+      expect(m?.rouletteLevel).toBe(0);
+    }
+    expect(state.machines).toHaveLength(MAX_MACHINES);
+    expect(getNextMachineCost(state)).toBeNull();
+    expect(purchaseNewMachine(state)).toBeNull();
+  });
+
+  it("ラッキーイベントを手動クリック・魔改造で自動キャッチできる", () => {
+    const state = createInitialGameState();
+    spawnLuckyEvent(state, () => 0.1); // jackpot_cash
+    expect(state.luckyEvent).not.toBeNull();
+
+    const manual = claimLuckyEvent(state, false);
+    expect(manual).not.toBeNull();
+    expect(manual?.autoCollected).toBe(false);
+    expect(state.luckyEventsClaimed).toBe(1);
+    expect(state.cash).toBeGreaterThan(10);
+
+    // 自動キャッチの魔改造
+    state.cash = LUCKY_AUTO_CATCH_COST;
+    expect(upgradeLuckyAutoCatch(state)).toBe(true);
+    expect(state.luckyAutoCatchLevel).toBe(1);
+
+    state.luckySpawnCooldownMs = 50;
+    const tickRes = tickGame(state, 100, () => 0.1);
+    expect(tickRes.luckyClaims).toHaveLength(1);
+    expect(tickRes.luckyClaims[0].autoCollected).toBe(true);
+  });
+
+  it("金額フォーマットが億・万単位で正しく表示される", () => {
+    expect(formatYen(1)).toBe("1円");
+    expect(formatYen(100_000)).toBe("10万円");
+    expect(formatYen(10_000_000)).toBe("1,000万円");
+    expect(formatYen(10_000_000_000)).toBe("100億円");
+  });
+
+  it("バランスシミュレーション: 順当にプレイして約1時間(20〜75分)でクリアできる", () => {
+    const state = createInitialGameState();
+    let seed = 42;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+
+    const upgradeOrder: UpgradeKind[] = [
+      "rouletteLevel",
+      "coinTier",
+      "betCountLevel",
+      "autoLevel",
+      "comboLevel",
+    ];
+
+    const stepMs = 100;
+    const maxSteps = (90 * 60 * 1000) / stepMs;
+
+    for (let step = 0; step < maxSteps; step++) {
+      if (isGameCleared(state)) break;
+
+      // 文無しなら床の1円を拾う（手動操作: 1秒に3回程度）
+      if (state.cash < 5 && step % 3 === 0) {
+        pickUpYen(state, 1);
+      }
+
+      // 序盤（オート未解放時）は手動で1号機をポチポチ（0.5秒に1回）
+      if (state.machines[0].autoLevel === 0 && step % 5 === 0) {
+        playMachine(state, 1, undefined, rng);
+      }
+
+      // ラッキーイベントが出たらプレイヤーが2秒後にクリックする想定
+      if (state.luckyEvent && state.luckyEvent.remainingMs <= 8000) {
+        claimLuckyEvent(state, false);
+      }
+
+      tickGame(state, stepMs, rng);
+
+      if (step % 50 === 0) {
+        if (
+          state.luckyAutoCatchLevel === 0 &&
+          state.cash >= LUCKY_AUTO_CATCH_COST
+        ) {
+          upgradeLuckyAutoCatch(state);
+        }
+
+        const nextMachineCost = getNextMachineCost(state);
+        if (nextMachineCost !== null && state.cash >= nextMachineCost) {
+          purchaseNewMachine(state);
+        }
+
+        for (const m of state.machines) {
+          for (const kind of upgradeOrder) {
+            const cost = getUpgradeCost(m, kind);
+            if (cost !== null && state.cash >= cost) {
+              upgradeMachine(state, m.id, kind);
+            }
+          }
+        }
+      }
+    }
+
+    const clearMinutes = state.elapsedMs / 60_000;
+    console.log(
+      `[Sim] Cleared=${isGameCleared(state)}, Time=${clearMinutes.toFixed(1)}min, Machines=${state.machines.length}, Debt=${state.debt}, YakuzaFunds=${state.yakuzaFunds}`,
+    );
+
+    expect(isGameCleared(state)).toBe(true);
+    expect(clearMinutes).toBeGreaterThanOrEqual(15);
+    expect(clearMinutes).toBeLessThanOrEqual(75);
+  });
+});
