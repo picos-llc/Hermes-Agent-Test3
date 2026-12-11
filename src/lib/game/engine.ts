@@ -286,7 +286,7 @@ export function playMachine(
     machine.winStreak += 1;
     rouletteMultiplier = table[rouletteIndex];
     const streakSteps = Math.min(machine.winStreak - 1, 10);
-    comboMultiplier = 1 + streakSteps * (machine.comboLevel * 0.1);
+    comboMultiplier = 1 + streakSteps * (machine.comboLevel * 0.05);
     const feverMult = isFever ? FEVER_WIN_MULTIPLIER : 1;
 
     payout = Math.floor(bet * rouletteMultiplier * comboMultiplier * feverMult);

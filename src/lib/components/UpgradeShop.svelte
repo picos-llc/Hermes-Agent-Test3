@@ -101,10 +101,10 @@
     {
       kind: "comboLevel",
       title: "連勝コンボ & FEVER",
-      current: `Lv.${machine.comboLevel} (+${machine.comboLevel * 10}%/連勝)`,
+      current: `Lv.${machine.comboLevel} (+${machine.comboLevel * 5}%/連勝)`,
       next:
         getUpgradeCost(machine, "comboLevel") !== null
-          ? `Lv.${machine.comboLevel + 1} (+${(machine.comboLevel + 1) * 10}%/連勝)`
+          ? `Lv.${machine.comboLevel + 1} (+${(machine.comboLevel + 1) * 5}%/連勝)`
           : null,
       cost: getUpgradeCost(machine, "comboLevel"),
       icon: "combo",
