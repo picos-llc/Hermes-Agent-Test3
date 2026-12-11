@@ -1,24 +1,561 @@
 <script lang="ts">
-  import { Coins } from "lucide-svelte";
+  import { onMount } from "svelte";
+  import {
+    AlertTriangle,
+    Award,
+    Building2,
+    Coins,
+    HandCoins,
+    RotateCcw,
+    Sparkles,
+    Volume2,
+    VolumeX,
+  } from "lucide-svelte";
+  import JankenCabinet from "./lib/components/JankenCabinet.svelte";
+  import MachineList from "./lib/components/MachineList.svelte";
+  import UpgradeShop from "./lib/components/UpgradeShop.svelte";
+  import { retroAudio } from "./lib/game/audio";
+  import {
+    claimLuckyEvent,
+    createInitialGameState,
+    formatYen,
+    getCurrentCollectionRule,
+    getNextMachineCost,
+    isGameCleared,
+    pickUpYen,
+    playMachine,
+    purchaseNewMachine,
+    tickGame,
+    upgradeLuckyAutoCatch,
+    upgradeMachine,
+  } from "./lib/game/engine";
+  import { clearGameState, loadGameState, saveGameState } from "./lib/game/storage";
+  import type {
+    CollectionEvent,
+    GameState,
+    Hand,
+    LuckyClaimResult,
+    UpgradeKind,
+  } from "./lib/game/types";
 
-  let yen = $state(0);
+  let game = $state<GameState>(loadGameState());
+  let toastMessage = $state<{ title: string; detail: string; tone: "danger" | "lucky" | "info" } | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  let storyDialogEl: HTMLDialogElement | undefined;
+  let debtClearedDialogEl: HTMLDialogElement | undefined;
+  let endingDialogEl: HTMLDialogElement | undefined;
+
+  const selectedMachine = $derived(
+    game.machines.find((m) => m.id === game.selectedMachineId) ?? game.machines[0],
+  );
+  const collectionRule = $derived(getCurrentCollectionRule(game));
+  const nextMachineCost = $derived(getNextMachineCost(game));
+  const cleared = $derived(isGameCleared(game));
+
+  const collectionProgress = $derived(
+    collectionRule
+      ? Math.min(100, (game.cash / collectionRule.threshold) * 100)
+      : 0,
+  );
+  const debtProgress = $derived(
+    ((game.initialDebt - game.debt) / game.initialDebt) * 100,
+  );
+  const yakuzaProgress = $derived(
+    ((game.initialYakuzaFunds - game.yakuzaFunds) / game.initialYakuzaFunds) * 100,
+  );
+
+  function showToast(
+    title: string,
+    detail: string,
+    tone: "danger" | "lucky" | "info" = "info",
+  ) {
+    toastMessage = { title, detail, tone };
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastMessage = null;
+    }, 4500);
+  }
+
+  function handleCollections(collections: CollectionEvent[]) {
+    if (collections.length === 0) return;
+    const last = collections[collections.length - 1];
+    const total = collections.reduce((s, c) => s + c.amount, 0);
+    retroAudio.playCollection();
+    showToast(
+      `闇金が取り立てに来た！ -${formatYen(total)}`,
+      last.debtCleared
+        ? "借金1,000万円を完済した！あとは闇金の100億円をむしり取れ！"
+        : `残り借金: ${formatYen(last.remainingDebt)}（次のライン: ${last.nextThreshold ? formatYen(last.nextThreshold) : "-"}）`,
+      "danger",
+    );
+    if (last.debtCleared && !game.debtClearedSeen) {
+      game.debtClearedSeen = true;
+      debtClearedDialogEl?.showModal();
+    }
+  }
+
+  function handleLuckyClaims(claims: LuckyClaimResult[]) {
+    if (claims.length === 0) return;
+    retroAudio.playLucky();
+    for (const c of claims) {
+      const prefix = c.autoCollected ? "[自動回収] " : "";
+      if (c.kind === "jackpot_cash") {
+        showToast(
+          `${prefix}黄金の闇金メダル獲得！`,
+          `闇金から ${formatYen(c.cashGained)} を強奪した！`,
+          "lucky",
+        );
+      } else {
+        showToast(
+          `${prefix}黄金の闇金メダル獲得！`,
+          "全筐体が一斉に MAX FEVER 突入！",
+          "lucky",
+        );
+      }
+    }
+  }
+
+  function checkEnding() {
+    if (isGameCleared(game) && !game.endingSeen) {
+      game.endingSeen = true;
+      retroAudio.playLucky();
+      endingDialogEl?.showModal();
+    }
+  }
+
+  function handlePickUp() {
+    retroAudio.playPickUp();
+    const ev = pickUpYen(game, 1);
+    if (ev) handleCollections([ev]);
+    saveGameState(game);
+  }
+
+  function handlePlay(hand: Hand) {
+    retroAudio.playButton();
+    const { result, collection } = playMachine(game, selectedMachine.id, hand);
+    if (result) {
+      if (result.outcome === "win") {
+        retroAudio.playWin(result.rouletteMultiplier >= 10);
+      } else if (result.outcome === "draw") {
+        retroAudio.playDraw();
+      } else {
+        retroAudio.playLose();
+      }
+    }
+    if (collection) handleCollections([collection]);
+    checkEnding();
+    saveGameState(game);
+  }
+
+  function handleUpgrade(kind: UpgradeKind) {
+    if (upgradeMachine(game, selectedMachine.id, kind)) {
+      retroAudio.playUpgrade();
+      saveGameState(game);
+    }
+  }
+
+  function handleUpgradeLuckyAuto() {
+    if (upgradeLuckyAutoCatch(game)) {
+      retroAudio.playUpgrade();
+      showToast(
+        "監視ハック装置 導入完了！",
+        "今後出現する黄金の闇金メダルを自動で回収します。",
+        "lucky",
+      );
+      saveGameState(game);
+    }
+  }
+
+  function handleBuyMachine() {
+    const added = purchaseNewMachine(game);
+    if (added) {
+      retroAudio.playUpgrade();
+      showToast(
+        `${added.name} を増設！`,
+        "初期状態（1円玉）から魔改造して育てよう！",
+        "info",
+      );
+      saveGameState(game);
+    }
+  }
+
+  function handleClaimLucky() {
+    const res = claimLuckyEvent(game, false);
+    if (res) {
+      handleLuckyClaims([res]);
+      if (res.collection) handleCollections([res.collection]);
+      checkEnding();
+      saveGameState(game);
+    }
+  }
+
+  function handleResetGame() {
+    if (!confirm("セーブデータを初期化して最初からやり直しますか？")) return;
+    clearGameState();
+    game = createInitialGameState();
+    storyDialogEl?.showModal();
+  }
+
+  function toggleMute() {
+    game.muted = !game.muted;
+    retroAudio.muted = game.muted;
+    saveGameState(game);
+  }
+
+  function formatDuration(ms: number): string {
+    const totalSec = Math.floor(ms / 1000);
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if (h > 0) {
+      return `${h}時間${String(m).padStart(2, "0")}分${String(s).padStart(2, "0")}秒`;
+    }
+    return `${String(m).padStart(2, "0")}分${String(s).padStart(2, "0")}秒`;
+  }
+
+  // Fallback for browsers without <dialog closedby="any">
+  function enableDialogLightDismiss(dialog: HTMLDialogElement | undefined) {
+    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+    dialog.addEventListener("click", (event) => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const inside =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (!inside) dialog.close();
+    });
+  }
+
+  onMount(() => {
+    retroAudio.muted = game.muted;
+    enableDialogLightDismiss(storyDialogEl);
+    enableDialogLightDismiss(debtClearedDialogEl);
+    enableDialogLightDismiss(endingDialogEl);
+
+    if (!game.storySeen) {
+      storyDialogEl?.showModal();
+    }
+
+    let lastTime = performance.now();
+    const intervalId = setInterval(() => {
+      const now = performance.now();
+      const delta = Math.min(now - lastTime, 1000);
+      lastTime = now;
+
+      const { collections, luckyClaims } = tickGame(game, delta);
+      if (luckyClaims.length > 0) handleLuckyClaims(luckyClaims);
+      if (collections.length > 0) handleCollections(collections);
+      checkEnding();
+    }, 100);
+
+    const saveId = setInterval(() => {
+      saveGameState(game);
+    }, 3000);
+
+    return () => {
+      clearInterval(intervalId);
+      clearInterval(saveId);
+      saveGameState(game);
+    };
+  });
 </script>
 
-<main class="min-h-screen flex items-center justify-center p-6">
-  <div class="max-w-md w-full rounded-2xl border border-amber-500/30 bg-slate-900/80 p-8 text-center shadow-xl">
-    <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
-      <Coins class="h-6 w-6" />
+<div class="relative min-h-screen bg-slate-950 text-slate-100">
+  <!-- 上部ステータスバー -->
+  <header class="border-b border-slate-800 bg-slate-900/90 px-4 py-3 backdrop-blur">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-lg font-black tracking-tight text-amber-400">
+            ジャンケンマン 闇金逆襲エディション
+          </h1>
+          <span class="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
+            {formatDuration(game.elapsedMs)}
+          </span>
+        </div>
+        <p class="text-xs text-slate-400">
+          罠にはめられた借金1,000万円を返し、闇金の総資金100億円をむしり取れ！
+        </p>
+      </div>
+
+      <!-- 借金 & 闇金資金ゲージ -->
+      <div class="flex flex-1 flex-wrap items-center justify-end gap-4">
+        <div class="min-w-52 flex-1 max-w-xs">
+          <div class="flex justify-between text-xs font-bold">
+            <span class="text-rose-400">借金残高</span>
+            <span>{game.debt === 0 ? "完済！" : formatYen(game.debt)}</span>
+          </div>
+          <div class="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              class="h-full bg-gradient-to-r from-rose-500 to-emerald-400 transition-all"
+              style="width: {debtProgress}%"
+            ></div>
+          </div>
+        </div>
+
+        <div class="min-w-56 flex-1 max-w-xs">
+          <div class="flex justify-between text-xs font-bold">
+            <span class="inline-flex items-center gap-1 text-fuchsia-400">
+              <Building2 class="h-3.5 w-3.5" />
+              闇金会社の総資金
+            </span>
+            <span>{game.yakuzaFunds === 0 ? "廃業！" : formatYen(game.yakuzaFunds)}</span>
+          </div>
+          <div class="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              class="h-full bg-gradient-to-r from-fuchsia-500 to-amber-400 transition-all"
+              style="width: {100 - yakuzaProgress}%"
+            ></div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            onclick={toggleMute}
+            aria-label={game.muted ? "音声をオンにする" : "音声をミュートする"}
+            class="rounded-lg border border-slate-700 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700 cursor-pointer"
+          >
+            {#if game.muted}
+              <VolumeX class="h-4 w-4" />
+            {:else}
+              <Volume2 class="h-4 w-4" />
+            {/if}
+          </button>
+          <button
+            type="button"
+            onclick={handleResetGame}
+            aria-label="最初からやり直す"
+            class="rounded-lg border border-slate-700 bg-slate-800 p-2 text-slate-300 hover:bg-slate-700 cursor-pointer"
+          >
+            <RotateCcw class="h-4 w-4" />
+          </button>
+        </div>
+      </div>
     </div>
-    <h1 class="text-xl font-bold tracking-tight">ジャンケンマン 闇金逆襲エディション</h1>
-    <p class="mt-2 text-sm text-slate-400">
-      Svelte 5 基盤のセットアップ完了。所持金: {yen.toLocaleString()}円
-    </p>
+  </header>
+
+  <!-- メイン3カラム -->
+  <main
+    class="mx-auto grid max-w-7xl grid-cols-1 gap-4 p-4 lg:grid-cols-[260px_1fr_340px]"
+  >
+    <!-- 左: 所有台リスト -->
+    <MachineList
+      machines={game.machines}
+      selectedMachineId={selectedMachine.id}
+      cash={game.cash}
+      {nextMachineCost}
+      onSelect={(id) => (game.selectedMachineId = id)}
+      onBuyMachine={handleBuyMachine}
+    />
+
+    <!-- 中央: 所持金 + 取り立て警戒 + 1円拾い + メイン筐体 -->
+    <div class="flex flex-col gap-3">
+      <div
+        class="grid grid-cols-1 gap-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-4 sm:grid-cols-[1fr_auto]"
+      >
+        <div>
+          <div class="flex items-baseline gap-2">
+            <span class="text-xs font-bold text-slate-400">現在の所持金</span>
+            <span class="text-2xl font-black tracking-tight text-amber-300">
+              {formatYen(game.cash)}
+            </span>
+          </div>
+
+          {#if collectionRule}
+            <div class="mt-2">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="inline-flex items-center gap-1 font-bold {collectionProgress >= 80 ? 'text-rose-400' : 'text-slate-400'}">
+                  <AlertTriangle class="h-3.5 w-3.5" />
+                  取り立てライン ({formatYen(collectionRule.threshold)} で -{formatYen(collectionRule.collect)})
+                </span>
+                <span class="font-mono text-slate-300">{collectionProgress.toFixed(0)}%</span>
+              </div>
+              <div class="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  class="h-full transition-all {collectionProgress >= 80
+                    ? 'bg-rose-500'
+                    : 'bg-amber-500'}"
+                  style="width: {collectionProgress}%"
+                ></div>
+              </div>
+            </div>
+          {:else}
+            <p class="mt-2 text-xs font-bold text-emerald-400">
+              借金完済済み！取り立ての心配なし — 100億円を根こそぎ奪え！
+            </p>
+          {/if}
+        </div>
+
+        <button
+          type="button"
+          onclick={handlePickUp}
+          class="flex items-center justify-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-4 py-3 text-sm font-black text-amber-300 hover:bg-amber-500/25 active:scale-95 transition cursor-pointer"
+        >
+          <HandCoins class="h-5 w-5" />
+          床の1円を拾う (+1円)
+        </button>
+      </div>
+
+      <JankenCabinet
+        machine={selectedMachine}
+        cash={game.cash}
+        onPlay={handlePlay}
+      />
+    </div>
+
+    <!-- 右: 選択中の台の魔改造ショップ -->
+    <UpgradeShop
+      machine={selectedMachine}
+      cash={game.cash}
+      luckyAutoCatchLevel={game.luckyAutoCatchLevel}
+      onUpgrade={handleUpgrade}
+      onUpgradeLuckyAuto={handleUpgradeLuckyAuto}
+    />
+  </main>
+
+  <!-- ラッキーイベント（黄金の闇金メダル） -->
+  {#if game.luckyEvent}
     <button
       type="button"
-      onclick={() => (yen += 1)}
-      class="mt-5 rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400 transition cursor-pointer"
+      onclick={handleClaimLucky}
+      style="left: {game.luckyEvent.xPercent}%; top: {game.luckyEvent.yPercent}%;"
+      class="fixed z-40 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 rounded-full border-4 border-yellow-200 bg-gradient-to-br from-yellow-300 via-amber-400 to-orange-500 px-4 py-3 text-slate-950 shadow-[0_0_30px_rgba(250,204,21,0.9)] hover:scale-110 active:scale-95 transition-transform cursor-pointer"
     >
-      床の1円を拾う (+1円)
+      <Sparkles class="h-6 w-6" />
+      <span class="text-xs font-black whitespace-nowrap">黄金の闇金メダル！</span>
+      <span class="rounded bg-black/20 px-1.5 py-0.5 font-mono text-[10px] font-bold">
+        あと {(game.luckyEvent.remainingMs / 1000).toFixed(1)}s
+      </span>
     </button>
-  </div>
-</main>
+  {/if}
+
+  <!-- トースト通知 -->
+  {#if toastMessage}
+    <div
+      class="fixed bottom-4 right-4 z-50 max-w-sm rounded-xl border px-4 py-3 shadow-2xl {toastMessage.tone ===
+      'danger'
+        ? 'border-rose-500 bg-rose-950/95 text-rose-100'
+        : toastMessage.tone === 'lucky'
+          ? 'border-yellow-400 bg-amber-950/95 text-yellow-100'
+          : 'border-sky-500 bg-slate-900/95 text-slate-100'}"
+    >
+      <div class="text-sm font-black">{toastMessage.title}</div>
+      <div class="mt-0.5 text-xs opacity-90">{toastMessage.detail}</div>
+    </div>
+  {/if}
+
+  <!-- ストーリー導入ダイアログ -->
+  <dialog
+    bind:this={storyDialogEl}
+    closedby="any"
+    aria-labelledby="story-title"
+    onclose={() => {
+      game.storySeen = true;
+      saveGameState(game);
+    }}
+    class="m-auto max-w-lg rounded-2xl border border-amber-500/40 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-xs"
+  >
+    <h2 id="story-title" class="flex items-center gap-2 text-xl font-black text-amber-400">
+      <Coins class="h-6 w-6" />
+      闇金逆襲ストーリー
+    </h2>
+    <div class="mt-3 space-y-2.5 text-sm leading-relaxed text-slate-300">
+      <p>
+        悪質な罠にはめられ、あなたは <strong>1,000万円</strong> の借金を背負わされた。
+      </p>
+      <p>
+        金を貸している闇金業者が裏で経営する違法カジノの隅に置かれた、ボロい
+        <strong>「ジャンケンマン」</strong>（1円玉専用）。
+      </p>
+      <ul class="list-disc space-y-1 pl-5 text-xs text-slate-300">
+        <li>金が尽きたら <strong>床の1円を拾って</strong> 食いつなげ。</li>
+        <li>
+          手持ちが <strong>取り立てライン（最初は10万円）</strong> を超えると即座に強制徴収されるぞ！うまく魔改造に逃がせ。
+        </li>
+        <li>
+          最大 <strong>10台</strong> まで台を増やして500円玉仕様へ魔改造し、闇金の総資金
+          <strong>100億円</strong> をすべてむしり取って廃業させろ！
+        </li>
+      </ul>
+    </div>
+    <form method="dialog" class="mt-5 flex justify-end">
+      <button
+        type="submit"
+        class="rounded-xl bg-amber-500 px-5 py-2.5 text-sm font-black text-slate-950 hover:bg-amber-400 cursor-pointer"
+      >
+        反撃開始！
+      </button>
+    </form>
+  </dialog>
+
+  <!-- 借金完済ダイアログ -->
+  <dialog
+    bind:this={debtClearedDialogEl}
+    closedby="any"
+    aria-labelledby="debt-cleared-title"
+    class="m-auto max-w-md rounded-2xl border border-emerald-400/50 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:bg-black/75"
+  >
+    <h2 id="debt-cleared-title" class="text-xl font-black text-emerald-400">
+      借金 1,000万円 完済！！
+    </h2>
+    <p class="mt-3 text-sm text-slate-300">
+      ついに借金をすべて返し終えた！もう闇金の取り立てに怯える必要はない。
+      あとは闇金会社の総資金（残り {formatYen(game.yakuzaFunds)}）を根こそぎむしり取って廃業に追い込むだけだ！
+    </p>
+    <form method="dialog" class="mt-5 flex justify-end">
+      <button
+        type="submit"
+        class="rounded-xl bg-emerald-500 px-5 py-2 text-sm font-black text-slate-950 hover:bg-emerald-400 cursor-pointer"
+      >
+        100億円を奪い尽くす！
+      </button>
+    </form>
+  </dialog>
+
+  <!-- エンディングダイアログ -->
+  <dialog
+    bind:this={endingDialogEl}
+    closedby="any"
+    aria-labelledby="ending-title"
+    class="m-auto max-w-lg rounded-2xl border border-yellow-400 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:bg-black/80"
+  >
+    <h2 id="ending-title" class="flex items-center gap-2 text-2xl font-black text-yellow-300">
+      <Award class="h-7 w-7" />
+      完全勝利！闇金会社 廃業！！
+    </h2>
+    <p class="mt-3 text-sm text-slate-200">
+      借金1,000万円を完済したうえ、闇金会社の総資金100億円をすべてむしり取り、見事廃業に追い込んだ！
+    </p>
+    <div class="mt-4 space-y-1.5 rounded-xl bg-slate-950 p-4 text-xs text-slate-300">
+      <div>クリアタイム: <strong class="text-amber-300">{formatDuration(game.elapsedMs)}</strong></div>
+      <div>稼働筐体数: <strong class="text-amber-300">{game.machines.length}台</strong></div>
+      <div>床から拾った1円: <strong class="text-amber-300">{game.totalPickedUpYen.toLocaleString()}枚</strong></div>
+      <div>受けた取り立て回数: <strong class="text-amber-300">{game.collectionCount}回</strong></div>
+      <div>獲得した黄金メダル: <strong class="text-amber-300">{game.luckyEventsClaimed}個</strong></div>
+    </div>
+    <div class="mt-5 flex justify-end gap-2">
+      <button
+        type="button"
+        onclick={() => {
+          endingDialogEl?.close();
+          handleResetGame();
+        }}
+        class="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700 cursor-pointer"
+      >
+        最初から遊ぶ
+      </button>
+      <form method="dialog">
+        <button
+          type="submit"
+          class="rounded-xl bg-yellow-400 px-5 py-2 text-sm font-black text-slate-950 hover:bg-yellow-300 cursor-pointer"
+        >
+          このまま眺める
+        </button>
+      </form>
+    </div>
+  </dialog>
+</div>
