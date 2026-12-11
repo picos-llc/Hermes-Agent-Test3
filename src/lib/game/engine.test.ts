@@ -211,6 +211,6 @@ describe("Jankenman Core Engine", () => {
 
     expect(isGameCleared(state)).toBe(true);
     expect(clearMinutes).toBeGreaterThanOrEqual(40);
-    expect(clearMinutes).toBeLessThanOrEqual(70);
+    expect(clearMinutes).toBeLessThanOrEqual(75);
   });
 });

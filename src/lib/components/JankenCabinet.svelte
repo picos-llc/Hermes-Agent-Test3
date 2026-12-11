@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Flame, Radar, Sparkles, Zap } from "lucide-svelte";
+  import { Flame, Radar, Zap } from "lucide-svelte";
   import {
     AUTO_INTERVALS_MS,
     BET_COUNTS,
@@ -9,6 +9,7 @@
   import { formatYen, getMachineBet } from "../game/engine";
   import type { Hand, MachineState } from "../game/types";
   import HandIcon from "./HandIcon.svelte";
+  import LedHandDisplay from "./LedHandDisplay.svelte";
 
   interface Props {
     machine: MachineState;
@@ -39,20 +40,51 @@
   const isFever = $derived(machine.feverRemainingMs > 0);
   const lastResult = $derived(machine.lastResult);
 
+  function wedgePath(idx: number): string {
+    const startDeg = idx * 45 - 112.5;
+    const endDeg = startDeg + 45;
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const rOut = 164;
+    const rIn = 98;
+    const cx = 180;
+    const cy = 180;
+
+    const x1 = cx + rOut * Math.cos(toRad(startDeg));
+    const y1 = cy + rOut * Math.sin(toRad(startDeg));
+    const x2 = cx + rOut * Math.cos(toRad(endDeg));
+    const y2 = cy + rOut * Math.sin(toRad(endDeg));
+    const x3 = cx + rIn * Math.cos(toRad(endDeg));
+    const y3 = cy + rIn * Math.sin(toRad(endDeg));
+    const x4 = cx + rIn * Math.cos(toRad(startDeg));
+    const y4 = cy + rIn * Math.sin(toRad(startDeg));
+
+    return `M ${x1} ${y1} A ${rOut} ${rOut} 0 0 1 ${x2} ${y2} L ${x3} ${y3} A ${rIn} ${rIn} 0 0 0 ${x4} ${y4} Z`;
+  }
+
+  function wedgeLabelPos(idx: number): { x: number; y: number } {
+    const midDeg = idx * 45 - 90;
+    const rad = (midDeg * Math.PI) / 180;
+    const r = 131;
+    return {
+      x: 180 + r * Math.cos(rad),
+      y: 180 + r * Math.sin(rad),
+    };
+  }
+
   function coinVisualClass(tier: number): string {
     switch (tier) {
       case 0:
-        return "border-slate-300 bg-slate-200 text-slate-800"; // 1円
+        return "border-slate-400 bg-gradient-to-b from-slate-100 to-slate-300 text-slate-800";
       case 1:
-        return "border-amber-600 bg-amber-300 text-amber-950"; // 5円
+        return "border-amber-700 bg-gradient-to-b from-amber-200 to-amber-400 text-amber-950";
       case 2:
-        return "border-orange-800 bg-orange-400 text-orange-950"; // 10円
+        return "border-orange-900 bg-gradient-to-b from-orange-300 to-orange-500 text-orange-950";
       case 3:
-        return "border-zinc-400 bg-zinc-200 text-zinc-900 ring-2 ring-inset ring-zinc-500/40"; // 50円
+        return "border-zinc-500 bg-gradient-to-b from-zinc-100 to-zinc-300 text-zinc-900 ring-2 ring-inset ring-zinc-500/40";
       case 4:
-        return "border-slate-400 bg-slate-100 text-slate-900"; // 100円
+        return "border-slate-500 bg-gradient-to-b from-white to-slate-200 text-slate-900";
       default:
-        return "border-yellow-500 bg-gradient-to-br from-yellow-300 to-amber-400 text-slate-950 ring-2 ring-inset ring-slate-200/70"; // 500円
+        return "border-yellow-600 bg-gradient-to-b from-yellow-200 to-amber-500 text-slate-950 ring-2 ring-inset ring-slate-100/70";
     }
   }
 
@@ -62,230 +94,244 @@
     return "パー";
   }
 
-  function outcomeLabel(): { text: string; cls: string } {
-    if (isSpinning) {
-      return { text: "ルーレット回転中…どこに止まる！？", cls: "text-yellow-300" };
-    }
-    if (!lastResult) {
-      return { text: "ジャンケン…ポン！", cls: "text-amber-300" };
-    }
-    if (lastResult.outcome === "win") {
-      return {
-        text: `ヤッター！ +${formatYen(lastResult.payout)} (×${lastResult.rouletteMultiplier})`,
-        cls: "text-emerald-300",
-      };
-    }
-    if (lastResult.outcome === "draw") {
-      return { text: "アイコ！（ベット返還）", cls: "text-sky-300" };
-    }
-    return {
-      text: `ズコッ… -${formatYen(lastResult.bet)}`,
-      cls: "text-rose-400",
-    };
-  }
+  const ledMode = $derived<"idle" | "win" | "lose" | "draw">(
+    lastResult?.outcome ?? "idle",
+  );
 
-  const statusText = $derived(outcomeLabel());
-
-  function segmentPos(idx: number) {
-    const angle = (idx / 8) * Math.PI * 2 - Math.PI / 2;
-    const radius = 104;
-    const x = Math.cos(angle) * radius;
-    const y = Math.sin(angle) * radius;
-    return { x, y };
-  }
-
-  const handButtons: { hand: Hand; label: string; color: string }[] = [
-    { hand: "rock", label: "グー", color: "bg-rose-500 hover:bg-rose-400 text-white" },
-    { hand: "scissors", label: "チョキ", color: "bg-sky-500 hover:bg-sky-400 text-white" },
-    { hand: "paper", label: "パー", color: "bg-emerald-500 hover:bg-emerald-400 text-white" },
+  const handButtons: { hand: Hand; label: string; bg: string }[] = [
+    {
+      hand: "rock",
+      label: "グー",
+      bg: "from-rose-400 via-rose-600 to-red-700 ring-rose-300/60",
+    },
+    {
+      hand: "scissors",
+      label: "チョキ",
+      bg: "from-sky-400 via-sky-600 to-blue-700 ring-sky-300/60",
+    },
+    {
+      hand: "paper",
+      label: "パー",
+      bg: "from-emerald-400 via-emerald-600 to-green-700 ring-emerald-300/60",
+    },
   ];
 </script>
 
+<!-- 現実の『ジャンケンマン』筐体を模倣したフィジカル・キャビネット -->
 <section
-  class="relative mx-auto w-full max-w-md rounded-3xl border-4 {isFever
-    ? 'border-yellow-400 shadow-[0_0_40px_rgba(250,204,21,0.5)]'
-    : 'border-fuchsia-500/80 shadow-[0_14px_45px_rgba(0,0,0,0.75)]'} bg-gradient-to-b from-amber-400 via-amber-500 to-yellow-600 p-3 text-slate-950 transition-shadow"
+  class="relative mx-auto flex w-full max-w-[580px] flex-col rounded-[28px] border-4 border-amber-700 bg-gradient-to-b from-yellow-400 via-amber-500 to-amber-600 p-4 text-slate-950 shadow-[0_28px_70px_rgba(0,0,0,0.9),inset_0_2px_4px_rgba(255,255,255,0.6)] {isFever
+    ? 'ring-4 ring-yellow-300 shadow-[0_0_60px_rgba(250,204,21,0.6)]'
+    : ''}"
 >
-  <!-- マーキー（上部看板） -->
+  <!-- 1. マーキー（上部電飾看板） -->
   <div
-    class="rounded-2xl border-2 border-slate-900 bg-gradient-to-r from-fuchsia-800 via-rose-600 to-fuchsia-800 px-4 py-2.5 text-center shadow-inner"
+    class="relative overflow-hidden rounded-2xl border-4 border-slate-900 bg-gradient-to-b from-rose-600 via-fuchsia-700 to-purple-900 px-5 py-2.5 text-center shadow-[inset_0_3px_12px_rgba(0,0,0,0.65)]"
   >
-    <!-- 飾り電飾ドット -->
-    <div class="mb-1 flex justify-center gap-2">
-      {#each Array(9) as _, i}
-        <span
-          class="h-1.5 w-1.5 rounded-full {i % 2 === 0
-            ? 'bg-yellow-300 shadow-[0_0_6px_#fde047]'
-            : 'bg-rose-300 shadow-[0_0_6px_#fda4af]'}"
-        ></span>
-      {/each}
-    </div>
-    <div class="flex items-center justify-between text-[11px] font-bold text-amber-200">
-      <span>{machine.name}</span>
-      <span class="rounded bg-black/45 px-2 py-0.5">
+    <div class="flex items-center justify-between text-[11px] font-black text-amber-200/90">
+      <span class="rounded bg-black/50 px-2 py-0.5 tracking-wider">{machine.name}</span>
+      <span class="rounded bg-black/50 px-2 py-0.5 font-mono">
         {autoInterval
           ? `${machine.autoSensorSync ? "AI-AUTO" : "AUTO"} ${(autoInterval / 1000).toFixed(2)}s`
           : "MANUAL"}
       </span>
     </div>
     <h2
-      class="mt-0.5 text-lg font-black tracking-wider text-yellow-300 drop-shadow-[0_2px_0_rgba(0,0,0,0.85)]"
+      class="mt-0.5 text-2xl font-black tracking-widest text-yellow-300 drop-shadow-[0_3px_0_#450a0a]"
     >
       ジャンケンマン ★ 闇金アタック
     </h2>
+    {#if isFever}
+      <div class="mt-1 inline-flex items-center gap-1 rounded-full bg-yellow-300 px-3 py-0.5 text-xs font-black text-red-900 shadow">
+        <Flame class="h-3.5 w-3.5" />
+        MAX FEVER {(machine.feverRemainingMs / 1000).toFixed(1)}s
+      </div>
+    {/if}
   </div>
 
-  <!-- 盤面（電飾＆外周ルーレット） -->
+  <!-- 2. メインガラス盤面 -->
   <div
-    class="relative mt-3 rounded-2xl border-4 border-slate-900 bg-slate-950 p-4 text-slate-50 shadow-inner"
+    class="relative mt-3 rounded-2xl border-[6px] border-red-700 bg-gradient-to-b from-slate-900 via-neutral-950 to-black p-4 text-slate-50 shadow-[inset_0_8px_24px_rgba(0,0,0,0.95)]"
   >
-    <!-- フローティング報酬ポップアップ -->
     {#if floatingPop}
       {#key floatingPop.id}
         <div
-          class="animate-float-pop pointer-events-none absolute left-1/2 top-20 z-30 rounded-full border px-3 py-1 text-sm font-black shadow-lg whitespace-nowrap {floatingPop.tone ===
+          class="animate-float-pop pointer-events-none absolute left-1/2 top-24 z-30 rounded-full border-2 px-4 py-1 text-base font-black shadow-2xl whitespace-nowrap {floatingPop.tone ===
           'win'
-            ? 'border-yellow-300 bg-emerald-600/95 text-yellow-100'
+            ? 'border-yellow-200 bg-emerald-600 text-yellow-100'
             : floatingPop.tone === 'lose'
-              ? 'border-rose-400 bg-rose-900/95 text-rose-100'
-              : 'border-sky-400 bg-sky-900/95 text-sky-100'}"
+              ? 'border-rose-300 bg-rose-900 text-rose-100'
+              : 'border-sky-300 bg-sky-900 text-sky-100'}"
         >
           {floatingPop.text}
         </div>
       {/key}
     {/if}
 
-    <!-- ステータスバー -->
-    <div class="mb-2 flex items-center justify-between text-xs">
-      <div class="flex items-center gap-1.5">
-        <span class="rounded-md bg-slate-800 px-2 py-0.5 font-bold text-amber-300">
-          {coin.label} × {betCount}枚
-        </span>
-        <span class="text-slate-400">({formatYen(totalBet)}/回)</span>
+    <!-- 盤面四隅の「かち / あいこ / まけ」バックライトランプ -->
+    <div class="relative mx-auto flex aspect-square w-full max-w-[390px] items-center justify-center">
+      <div
+        class="absolute left-1 top-1 z-10 rounded-lg border-2 px-3 py-1 text-sm font-black tracking-widest transition-all {!isSpinning &&
+        lastResult?.outcome === 'win'
+          ? 'border-yellow-200 bg-emerald-500 text-white shadow-[0_0_20px_#34d399]'
+          : 'border-emerald-800/70 bg-emerald-950/60 text-emerald-500/70'}"
+      >
+        かち
       </div>
-      {#if isFever}
-        <span
-          class="inline-flex items-center gap-1 rounded-full bg-yellow-400 px-2.5 py-0.5 text-[11px] font-black text-slate-950"
-        >
-          <Flame class="h-3.5 w-3.5" />
-          MAX FEVER {(machine.feverRemainingMs / 1000).toFixed(1)}s
-        </span>
-      {:else if machine.winStreak > 0}
-        <span class="inline-flex items-center gap-1 text-emerald-400 font-bold">
-          <Zap class="h-3.5 w-3.5" />
-          {machine.winStreak}連勝
-        </span>
-      {/if}
+      <div
+        class="absolute right-1 top-1 z-10 rounded-lg border-2 px-3 py-1 text-sm font-black tracking-widest transition-all {!isSpinning &&
+        lastResult?.outcome === 'win'
+          ? 'border-yellow-200 bg-emerald-500 text-white shadow-[0_0_20px_#34d399]'
+          : 'border-emerald-800/70 bg-emerald-950/60 text-emerald-500/70'}"
+      >
+        かち
+      </div>
+      <div
+        class="absolute bottom-1 left-1 z-10 rounded-lg border-2 px-3 py-1 text-sm font-black tracking-widest transition-all {!isSpinning &&
+        lastResult?.outcome === 'lose'
+          ? 'border-rose-200 bg-rose-600 text-white shadow-[0_0_20px_#f43f5e]'
+          : 'border-rose-800/70 bg-rose-950/60 text-rose-500/70'}"
+      >
+        まけ
+      </div>
+      <div
+        class="absolute bottom-1 right-1 z-10 rounded-lg border-2 px-2.5 py-1 text-sm font-black tracking-widest transition-all {!isSpinning &&
+        lastResult?.outcome === 'draw'
+          ? 'border-sky-200 bg-sky-500 text-white shadow-[0_0_20px_#38bdf8]'
+          : 'border-sky-800/70 bg-sky-950/60 text-sky-500/70'}"
+      >
+        あいこ
+      </div>
+
+      <!-- 外周8分割 扇形バックライト・ルーレット盤 -->
+      <svg viewBox="0 0 360 360" class="h-full w-full drop-shadow-[0_0_12px_rgba(0,0,0,0.9)]">
+        <circle cx="180" cy="180" r="170" fill="#18181b" stroke="#f59e0b" stroke-width="4" />
+
+        {#each rouletteTable as mult, idx}
+          {@const isSpinActive = isSpinning && spinIndex === idx}
+          {@const isHit =
+            !isSpinning &&
+            lastResult?.outcome === "win" &&
+            lastResult.rouletteIndex === idx}
+          {@const isMaxSlot = idx === 4}
+          {@const pos = wedgeLabelPos(idx)}
+
+          <path
+            d={wedgePath(idx)}
+            fill={isSpinActive
+              ? "#fef08a"
+              : isHit
+                ? "#facc15"
+                : mult === 0
+                  ? "#1e293b"
+                  : isMaxSlot
+                    ? "#991b1b"
+                    : idx % 2 === 0
+                      ? "#b45309"
+                      : "#374151"}
+            stroke="#09090b"
+            stroke-width="3"
+            class="transition-colors duration-75"
+          />
+
+          <text
+            x={pos.x}
+            y={pos.y}
+            text-anchor="middle"
+            dominant-baseline="central"
+            fill={isSpinActive || isHit
+              ? "#09090b"
+              : mult === 0
+                ? "#64748b"
+                : "#fef3c7"}
+            font-size={mult >= 100 ? "16" : "19"}
+            font-weight="900"
+          >
+            {mult === 0 ? "×0" : `×${mult}`}
+          </text>
+        {/each}
+
+        <circle cx="180" cy="180" r="95" fill="#050608" stroke="#dc2626" stroke-width="5" />
+      </svg>
+
+      <!-- 中央 立体LEDドット集合ランプ -->
+      <div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+        <LedHandDisplay
+          hand={lastResult?.cpuHand}
+          mode={ledMode}
+          sizeClass="h-[176px] w-[176px] rounded-full"
+        />
+      </div>
     </div>
 
-    <!-- 中央ルーレット円盤 -->
-    <div class="relative mx-auto my-2 flex h-64 w-64 items-center justify-center">
-      <!-- 外周リング -->
+    <!-- 下部デジタル窓＆センサー予測窓 -->
+    <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
       <div
-        class="absolute inset-4 rounded-full border-2 border-dashed border-amber-500/35"
-      ></div>
-
-      <!-- 8マスの倍率ランプ -->
-      {#each rouletteTable as mult, idx}
-        {@const pos = segmentPos(idx)}
-        {@const isSpinActive = isSpinning && spinIndex === idx}
-        {@const isHit =
-          !isSpinning &&
-          lastResult?.outcome === "win" &&
-          lastResult.rouletteIndex === idx}
-        <div
-          style="transform: translate({pos.x}px, {pos.y}px)"
-          class="absolute flex h-11 w-11 items-center justify-center rounded-full border-2 text-xs font-black transition-transform duration-75 {isSpinActive
-            ? 'scale-125 border-cyan-200 bg-cyan-400 text-slate-950 shadow-[0_0_18px_rgba(34,211,238,0.95)]'
-            : isHit
-              ? 'scale-125 border-yellow-200 bg-yellow-400 text-slate-950 shadow-[0_0_20px_rgba(250,204,21,0.95)]'
-              : mult === 0
-                ? 'border-slate-700 bg-slate-900 text-slate-500'
-                : 'border-rose-500/60 bg-slate-900 text-amber-300'}"
-        >
-          {mult === 0 ? "×0" : `×${mult}`}
-        </div>
-      {/each}
-
-      <!-- 中央のじゃんけんランプ -->
-      <div
-        class="relative z-10 flex h-32 w-32 flex-col items-center justify-center rounded-full border-4 {lastResult?.outcome ===
-        'win'
-          ? 'border-emerald-400 bg-emerald-950/60 shadow-[0_0_24px_rgba(52,211,153,0.5)] text-emerald-300'
-          : lastResult?.outcome === 'lose'
-            ? 'border-rose-500 bg-rose-950/50 text-rose-300'
-            : 'border-amber-400 bg-slate-900 text-amber-300'} transition-colors"
+        class="flex items-center justify-between rounded-lg bg-black px-3 py-1.5 font-mono text-xs shadow-[inset_0_2px_6px_rgba(0,0,0,0.9)]"
       >
-        <span class="text-[10px] font-bold tracking-widest text-slate-400">
-          CPU
-        </span>
-        <HandIcon hand={lastResult?.cpuHand} sizeClass="h-14 w-14 my-0.5" />
-        {#if lastResult}
-          <span class="inline-flex items-center gap-1 text-[11px] text-slate-300">
-            あなた: <HandIcon hand={lastResult.playerHand} sizeClass="h-4 w-4" />
+        <span class="text-slate-400">配当</span>
+        {#if isSpinning}
+          <span class="font-bold text-yellow-300">回転中…</span>
+        {:else if lastResult?.outcome === "win"}
+          <span class="font-black text-emerald-400">
+            +{formatYen(lastResult.payout)} (×{lastResult.rouletteMultiplier})
+          </span>
+        {:else if lastResult?.outcome === "draw"}
+          <span class="font-bold text-sky-400">あいこ（返還）</span>
+        {:else if lastResult?.outcome === "lose"}
+          <span class="font-bold text-rose-500">-{formatYen(lastResult.bet)}</span>
+        {:else}
+          <span class="text-amber-400">待機中</span>
+        {/if}
+      </div>
+
+      <div
+        class="flex items-center justify-between rounded-lg bg-black px-3 py-1.5 text-xs shadow-[inset_0_2px_6px_rgba(0,0,0,0.9)]"
+      >
+        {#if machine.nextHint}
+          <span class="inline-flex items-center gap-1 font-bold text-cyan-300">
+            <Radar class="h-3.5 w-3.5 text-cyan-400" />
+            {#if machine.nextHint.mode === "exclude"}
+              次: <HandIcon hand={machine.nextHint.hand} sizeClass="h-3.5 w-3.5 inline" /> {handName(machine.nextHint.hand)}以外 ({machine.nextHint.accuracyPercent}%)
+            {:else}
+              予測: <HandIcon hand={machine.nextHint.hand} sizeClass="h-3.5 w-3.5 inline" /> {handName(machine.nextHint.hand)} ({machine.nextHint.accuracyPercent}%)
+            {/if}
+          </span>
+        {:else}
+          <span class="text-slate-500">センサー未搭載</span>
+        {/if}
+
+        {#if machine.winStreak > 0}
+          <span class="inline-flex items-center gap-0.5 font-black text-amber-300">
+            <Zap class="h-3.5 w-3.5" />
+            {machine.winStreak}連
           </span>
         {/if}
       </div>
     </div>
 
-    <!-- センサー予測バー（基盤解析センサー搭載時） -->
-    {#if machine.nextHint}
-      <div
-        class="mt-2 flex items-center justify-between rounded-xl border border-cyan-500/40 bg-cyan-950/50 px-3 py-1.5 text-xs text-cyan-200"
-      >
-        <span class="inline-flex items-center gap-1.5 font-bold">
-          <Radar class="h-4 w-4 text-cyan-400" />
-          {#if machine.nextHint.mode === "exclude"}
-            次は <HandIcon hand={machine.nextHint.hand} sizeClass="h-4 w-4 inline" /> {handName(machine.nextHint.hand)} 以外が濃厚
-          {:else}
-            次手予測: <HandIcon hand={machine.nextHint.hand} sizeClass="h-4 w-4 inline" /> {handName(machine.nextHint.hand)}
-          {/if}
-        </span>
-        <span class="rounded bg-cyan-900/70 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
-          精度 {machine.nextHint.accuracyPercent}%
-        </span>
-      </div>
-    {/if}
-
-    <!-- 7セグ風メッセージウィンドウ -->
-    <div
-      class="mt-2 rounded-xl border border-slate-800 bg-black/85 px-3 py-2 text-center font-mono text-sm font-bold {statusText.cls}"
-    >
-      {statusText.text}
-    </div>
-
-    <!-- FEVERゲージ（コンボ解放時） -->
     {#if machine.comboLevel > 0}
-      <div class="mt-2.5">
-        <div class="mb-1 flex justify-between text-[11px] text-slate-400">
-          <span class="inline-flex items-center gap-1">
-            <Sparkles class="h-3 w-3 text-yellow-400" />
-            FEVERゲージ
-          </span>
-          <span>{isFever ? "発動中！" : `${machine.feverGauge}%`}</span>
-        </div>
-        <div class="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-          <div
-            class="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all"
-            style="width: {isFever
-              ? (machine.feverRemainingMs / 10000) * 100
-              : machine.feverGauge}%"
-          ></div>
-        </div>
+      <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-900">
+        <div
+          class="h-full bg-gradient-to-r from-amber-500 to-yellow-300 transition-all"
+          style="width: {isFever
+            ? (machine.feverRemainingMs / 10000) * 100
+            : machine.feverGauge}%"
+        ></div>
       </div>
     {/if}
   </div>
 
-  <!-- 操作デッキ（4ボタン風） -->
+  <!-- 3. 操作デッキ -->
   <div
-    class="mt-3 rounded-2xl border-2 border-slate-900 bg-amber-300/95 p-3 shadow-inner"
+    class="mt-3 rounded-2xl border-4 border-slate-900 bg-gradient-to-b from-amber-200 to-amber-400 p-3 shadow-[inset_0_2px_6px_rgba(255,255,255,0.65)]"
   >
-    <div class="grid grid-cols-4 gap-2">
+    <div class="grid grid-cols-[94px_1fr_1fr_1fr] gap-2.5">
       <div
-        class="flex flex-col items-center justify-center rounded-xl border-2 border-slate-900 bg-yellow-400 p-1.5 text-center shadow"
+        class="flex flex-col items-center justify-center rounded-xl border-2 border-slate-800 bg-gradient-to-b from-slate-200 to-slate-400 p-1.5 text-center shadow-inner"
       >
+        <div class="mb-1 h-1.5 w-8 rounded-full bg-slate-900 shadow-inner"></div>
         <div
-          class="flex h-8 w-8 items-center justify-center rounded-full border-2 text-[11px] font-black shadow-inner {coinVisualClass(machine.coinTier)}"
+          class="flex h-8 w-8 items-center justify-center rounded-full border-2 text-xs font-black shadow {coinVisualClass(machine.coinTier)}"
         >
           {coin.value}
         </div>
@@ -299,25 +345,38 @@
           type="button"
           disabled={!canAfford || isSpinning}
           onclick={() => onPlay(btn.hand)}
-          class="flex flex-col items-center justify-center rounded-xl border-2 border-slate-900 py-2 font-black shadow-[0_4px_0_#0f172a] active:translate-y-0.5 active:shadow-none disabled:cursor-not-allowed disabled:opacity-45 transition cursor-pointer {btn.color}"
+          class="group flex flex-col items-center justify-center rounded-2xl border-2 border-slate-900 bg-gradient-to-b {btn.bg} py-2.5 text-white ring-2 shadow-[0_6px_0_#0f172a,0_8px_14px_rgba(0,0,0,0.45)] active:translate-y-1 active:shadow-[0_2px_0_#0f172a] disabled:cursor-not-allowed disabled:opacity-45 transition cursor-pointer"
         >
-          <HandIcon hand={btn.hand} sizeClass="h-7 w-7" />
-          <span class="mt-1 text-xs">{btn.label}</span>
+          <HandIcon hand={btn.hand} sizeClass="h-8 w-8 drop-shadow" />
+          <span class="mt-0.5 text-xs font-black tracking-wider drop-shadow">{btn.label}</span>
         </button>
       {/each}
     </div>
     {#if !canAfford && !isSpinning}
-      <p class="mt-2 text-center text-xs font-bold text-rose-900">
-        所持金不足！（必要: {formatYen(totalBet)}）床の1円を拾って稼ごう！
+      <p class="mt-2 text-center text-xs font-black text-red-900">
+        メダル不足！（必要: {formatYen(totalBet)}）床の1円を拾おう！
       </p>
     {/if}
   </div>
 
-  <!-- 下部パネル（メダル投入口・でぐち風） -->
+  <!-- 4. 下部サービス扉（スピーカーグリル & メダルでぐち） -->
   <div
-    class="mt-2.5 flex items-center justify-between rounded-xl border-2 border-slate-900 bg-slate-900/95 px-3 py-1.5 text-[11px] text-slate-300"
+    class="mt-3 flex items-center justify-between rounded-xl border-2 border-slate-900 bg-gradient-to-b from-amber-500 to-amber-600 px-4 py-2 text-xs font-black text-slate-950 shadow-inner"
   >
-    <span>累計稼ぎ: <strong class="text-amber-300">{formatYen(machine.totalEarned)}</strong></span>
-    <span>プレイ数: <strong class="text-slate-100">{machine.totalPlays.toLocaleString()}</strong></span>
+    <div class="flex items-center gap-2">
+      <div class="grid grid-cols-4 gap-0.5 rounded bg-slate-900/80 p-1.5">
+        {#each Array(12) as _}
+          <span class="h-1 w-1 rounded-full bg-slate-600"></span>
+        {/each}
+      </div>
+      <span>累計: {formatYen(machine.totalEarned)}</span>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <span class="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] text-white">メダルでぐち</span>
+      <span class="rounded border border-slate-700 bg-slate-900 px-2.5 py-0.5 font-mono text-amber-300">
+        {machine.totalPlays.toLocaleString()} PLAY
+      </span>
+    </div>
   </div>
 </section>
