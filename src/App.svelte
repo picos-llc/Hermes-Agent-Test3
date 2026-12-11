@@ -28,6 +28,7 @@
     tickGame,
     upgradeLuckyAutoCatch,
     upgradeMachine,
+    upgradeAutoSensorSync,
   } from "./lib/game/engine";
   import { clearGameState, loadGameState, saveGameState } from "./lib/game/storage";
   import type {
@@ -151,6 +152,18 @@
   function handleUpgrade(kind: UpgradeKind) {
     if (upgradeMachine(game, selectedMachine.id, kind)) {
       retroAudio.playUpgrade();
+      saveGameState(game);
+    }
+  }
+
+  function handleUpgradeAutoSensorSync() {
+    if (upgradeAutoSensorSync(game, selectedMachine.id)) {
+      retroAudio.playUpgrade();
+      showToast(
+        `${selectedMachine.name} AIオート連動 完了！`,
+        "オート連打がセンサーの予測を使って最適手を選びます。",
+        "lucky",
+      );
       saveGameState(game);
     }
   }
@@ -413,6 +426,7 @@
       cash={game.cash}
       luckyAutoCatchLevel={game.luckyAutoCatchLevel}
       onUpgrade={handleUpgrade}
+      onUpgradeAutoSensorSync={handleUpgradeAutoSensorSync}
       onUpgradeLuckyAuto={handleUpgradeLuckyAuto}
     />
   </main>

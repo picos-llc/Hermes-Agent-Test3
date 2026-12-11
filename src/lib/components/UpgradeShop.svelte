@@ -11,6 +11,7 @@
   } from "lucide-svelte";
   import {
     AUTO_INTERVALS_MS,
+    AUTO_SENSOR_SYNC_COST,
     BET_COUNTS,
     COIN_TIERS,
     LUCKY_AUTO_CATCH_COST,
@@ -25,6 +26,7 @@
     cash: number;
     luckyAutoCatchLevel: number;
     onUpgrade: (kind: UpgradeKind) => void;
+    onUpgradeAutoSensorSync: () => void;
     onUpgradeLuckyAuto: () => void;
   }
 
@@ -33,6 +35,7 @@
     cash,
     luckyAutoCatchLevel,
     onUpgrade,
+    onUpgradeAutoSensorSync,
     onUpgradeLuckyAuto,
   }: Props = $props();
 
@@ -171,6 +174,43 @@
         {/if}
       </div>
     {/each}
+
+    <!-- 最終オプション: AIオート連動 -->
+    <div class="rounded-xl border border-cyan-500/40 bg-slate-950/80 p-2.5">
+      <div class="flex items-center justify-between">
+        <span class="inline-flex items-center gap-1.5 text-xs font-bold text-cyan-300">
+          <Bot class="h-4 w-4 text-cyan-400" />
+          AIオート連動（最終改造）
+        </span>
+        <span class="text-[11px] text-slate-400">
+          {machine.autoSensorSync ? "連動中" : "未搭載"}
+        </span>
+      </div>
+      <p class="mt-1 text-[11px] text-slate-400">
+        オート連打がセンサー予測を読んで最適手を自動選択します（要: オートLv1 &amp; センサーLv1）。
+      </p>
+      {#if machine.autoSensorSync}
+        <div
+          class="mt-2 rounded-lg bg-cyan-950/60 px-2.5 py-1 text-center text-[11px] font-bold text-cyan-300"
+        >
+          AI連動稼働中
+        </div>
+      {:else}
+        {@const reqMet = machine.autoLevel >= 1 && machine.sensorLevel >= 1}
+        {@const canBuySync = reqMet && cash >= AUTO_SENSOR_SYNC_COST}
+        <button
+          type="button"
+          disabled={!canBuySync}
+          onclick={onUpgradeAutoSensorSync}
+          class="mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-bold transition cursor-pointer {canBuySync
+            ? 'bg-cyan-500 text-slate-950 hover:bg-cyan-400'
+            : 'bg-slate-800 text-slate-500 cursor-not-allowed'}"
+        >
+          <span>{reqMet ? "連動チップ搭載" : "条件未達 (オート+センサー)"}</span>
+          <span>{formatYen(AUTO_SENSOR_SYNC_COST)}</span>
+        </button>
+      {/if}
+    </div>
   </div>
 
   <!-- 店舗共通の裏改造 -->

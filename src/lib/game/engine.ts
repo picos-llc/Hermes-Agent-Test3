@@ -1,6 +1,7 @@
 import {
   AUTO_COSTS,
   AUTO_INTERVALS_MS,
+  AUTO_SENSOR_SYNC_COST,
   BET_COUNTS,
   BET_COUNT_COSTS,
   COIN_TIERS,
@@ -92,6 +93,7 @@ export function createMachine(id: number): MachineState {
     autoLevel: 0,
     comboLevel: 0,
     sensorLevel: 0,
+    autoSensorSync: false,
     nextCpuHand,
     nextHint: null,
     winStreak: 0,
@@ -354,6 +356,33 @@ export function upgradeMachine(
   return true;
 }
 
+export function upgradeAutoSensorSync(
+  state: GameState,
+  machineId: number,
+): boolean {
+  const machine = state.machines.find((m) => m.id === machineId);
+  if (!machine) return false;
+  if (machine.autoSensorSync) return false;
+  if (machine.autoLevel < 1 || machine.sensorLevel < 1) return false;
+  if (state.cash < AUTO_SENSOR_SYNC_COST) return false;
+
+  state.cash -= AUTO_SENSOR_SYNC_COST;
+  machine.autoSensorSync = true;
+  return true;
+}
+
+export function getCounterHand(hand: Hand): Hand {
+  if (hand === "rock") return "paper";
+  if (hand === "scissors") return "rock";
+  return "scissors";
+}
+
+export function getSafeHandAgainstExclude(excluded: Hand): Hand {
+  if (excluded === "rock") return "scissors";
+  if (excluded === "scissors") return "paper";
+  return "rock";
+}
+
 export function upgradeLuckyAutoCatch(state: GameState): boolean {
   if (state.luckyAutoCatchLevel >= 1) return false;
   if (state.cash < LUCKY_AUTO_CATCH_COST) return false;
@@ -485,10 +514,17 @@ export function tickGame(
     while (machine.autoCooldownMs <= 0 && guard < 5) {
       machine.autoCooldownMs += interval;
       guard += 1;
+      let autoHand: Hand | undefined = undefined;
+      if (machine.autoSensorSync && machine.nextHint) {
+        autoHand =
+          machine.nextHint.mode === "predict"
+            ? getCounterHand(machine.nextHint.hand)
+            : getSafeHandAgainstExclude(machine.nextHint.hand);
+      }
       const { result, collection } = playMachine(
         state,
         machine.id,
-        undefined,
+        autoHand,
         rng,
       );
       if (result) plays.push(result);

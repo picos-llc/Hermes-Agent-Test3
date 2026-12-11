@@ -59,10 +59,10 @@
             {/if}
             {#if autoMs !== null}
               <span
-                class="inline-flex items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300"
+                class="inline-flex items-center gap-0.5 rounded {m.autoSensorSync ? 'bg-cyan-500/20 text-cyan-300' : 'bg-emerald-500/20 text-emerald-300'} px-1.5 py-0.5 text-[10px] font-bold"
               >
                 <Cpu class="h-3 w-3" />
-                AUTO
+                {m.autoSensorSync ? "AI連動" : "AUTO"}
               </span>
             {:else}
               <span
