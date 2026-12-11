@@ -59,6 +59,7 @@ export interface MachineState {
   comboLevel: number;
   sensorLevel: number;
   autoSensorSync: boolean;
+  rouletteSkip: boolean;
   nextCpuHand: Hand;
   nextHint: SensorHint | null;
   winStreak: number;

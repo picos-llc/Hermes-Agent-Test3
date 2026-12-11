@@ -19,6 +19,7 @@ import {
   MACHINE_PURCHASE_COSTS,
   MAX_MACHINES,
   ROULETTE_COSTS,
+  ROULETTE_SKIP_COST,
   ROULETTE_TABLES,
   SENSOR_COSTS,
   SENSOR_SPECS,
@@ -94,6 +95,7 @@ export function createMachine(id: number): MachineState {
     comboLevel: 0,
     sensorLevel: 0,
     autoSensorSync: false,
+    rouletteSkip: false,
     nextCpuHand,
     nextHint: null,
     winStreak: 0,
@@ -368,6 +370,20 @@ export function upgradeAutoSensorSync(
 
   state.cash -= AUTO_SENSOR_SYNC_COST;
   machine.autoSensorSync = true;
+  return true;
+}
+
+export function upgradeRouletteSkip(
+  state: GameState,
+  machineId: number,
+): boolean {
+  const machine = state.machines.find((m) => m.id === machineId);
+  if (!machine) return false;
+  if (machine.rouletteSkip) return false;
+  if (state.cash < ROULETTE_SKIP_COST) return false;
+
+  state.cash -= ROULETTE_SKIP_COST;
+  machine.rouletteSkip = true;
   return true;
 }
 
