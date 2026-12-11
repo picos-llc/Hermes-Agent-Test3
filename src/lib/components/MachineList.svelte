@@ -92,10 +92,10 @@
       class="mt-1 flex items-center justify-between rounded-xl border border-fuchsia-500/50 bg-fuchsia-500/15 px-3 py-2.5 text-left text-xs font-bold text-fuchsia-200 hover:bg-fuchsia-500/25 disabled:cursor-not-allowed disabled:opacity-40 transition cursor-pointer"
     >
       <span class="inline-flex items-center gap-1.5">
-        <Plus class="h-4 w-4" />
+        <Plus class="h-4 w-4 shrink-0" />
         {machines.length + 1}号機を増設（初期状態）
       </span>
-      <span class="text-amber-300">{formatYen(nextMachineCost)}</span>
+      <span class="shrink-0 whitespace-nowrap text-amber-300">{formatYen(nextMachineCost)}</span>
     </button>
   {:else}
     <div
