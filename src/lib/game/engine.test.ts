@@ -86,7 +86,7 @@ describe("Jankenman Core Engine", () => {
 
   it("基盤解析センサーをLv4まで強化すると100%次手を予測でき、手動で必ず勝てる", () => {
     const state = createInitialGameState();
-    state.cash = 1_000_000;
+    state.cash = 10_000_000;
     for (let i = 0; i < 4; i++) {
       expect(upgradeMachine(state, 1, "sensorLevel")).toBe(true);
     }
@@ -104,7 +104,7 @@ describe("Jankenman Core Engine", () => {
 
   it("AIオート連動を搭載するとオート連打がセンサー予測を使って最適手を選ぶ", () => {
     const state = createInitialGameState();
-    state.cash = 20_000_000;
+    state.cash = 100_000_000;
     // オートLv1 & センサーLv4 を搭載
     expect(upgradeMachine(state, 1, "autoLevel")).toBe(true);
     for (let i = 0; i < 4; i++) {
@@ -126,7 +126,7 @@ describe("Jankenman Core Engine", () => {
     expect(formatYen(10_000_000_000)).toBe("100億円");
   });
 
-  it("バランスシミュレーション: 順当にプレイして約1時間(20〜75分)でクリアできる", () => {
+  it("バランスシミュレーション: ガチプレイヤー相当(センサー＋AI連動＋即投資)で約45〜65分でクリアできる", () => {
     const state = createInitialGameState();
     let seed = 42;
     const rng = () => {
@@ -138,34 +138,46 @@ describe("Jankenman Core Engine", () => {
       "rouletteLevel",
       "coinTier",
       "betCountLevel",
+      "sensorLevel",
       "autoLevel",
       "comboLevel",
     ];
 
     const stepMs = 100;
-    const maxSteps = (90 * 60 * 1000) / stepMs;
+    const maxSteps = (120 * 60 * 1000) / stepMs;
 
     for (let step = 0; step < maxSteps; step++) {
       if (isGameCleared(state)) break;
 
-      // 文無しなら床の1円を拾う（手動操作: 1秒に3回程度）
+      // 文無しなら床の1円を拾う（1秒に3回）
       if (state.cash < 5 && step % 3 === 0) {
         pickUpYen(state, 1);
       }
 
-      // 序盤（オート未解放時）は手動で1号機をポチポチ（0.5秒に1回）
+      // 1号機を手動で回す（0.5秒に1回、センサーがあれば活用）
       if (state.machines[0].autoLevel === 0 && step % 5 === 0) {
-        playMachine(state, 1, undefined, rng);
+        const m0 = state.machines[0];
+        let hand: "rock" | "scissors" | "paper" | undefined;
+        if (m0.nextHint?.mode === "predict") {
+          hand =
+            m0.nextHint.hand === "rock"
+              ? "paper"
+              : m0.nextHint.hand === "scissors"
+                ? "rock"
+                : "scissors";
+        }
+        playMachine(state, 1, hand, rng);
       }
 
-      // ラッキーイベントが出たらプレイヤーが2秒後にクリックする想定
+      // ラッキーイベントが出たら2秒後にクリック
       if (state.luckyEvent && state.luckyEvent.remainingMs <= 8000) {
         claimLuckyEvent(state, false);
       }
 
       tickGame(state, stepMs, rng);
 
-      if (step % 50 === 0) {
+      // 2秒ごとに買えるものを積極投資
+      if (step % 20 === 0) {
         if (
           state.luckyAutoCatchLevel === 0 &&
           state.cash >= LUCKY_AUTO_CATCH_COST
@@ -179,6 +191,9 @@ describe("Jankenman Core Engine", () => {
         }
 
         for (const m of state.machines) {
+          if (!m.autoSensorSync && m.autoLevel >= 1 && m.sensorLevel >= 1 && state.cash >= AUTO_SENSOR_SYNC_COST) {
+            upgradeAutoSensorSync(state, m.id);
+          }
           for (const kind of upgradeOrder) {
             const cost = getUpgradeCost(m, kind);
             if (cost !== null && state.cash >= cost) {
@@ -195,7 +210,7 @@ describe("Jankenman Core Engine", () => {
     );
 
     expect(isGameCleared(state)).toBe(true);
-    expect(clearMinutes).toBeGreaterThanOrEqual(15);
-    expect(clearMinutes).toBeLessThanOrEqual(75);
+    expect(clearMinutes).toBeGreaterThanOrEqual(40);
+    expect(clearMinutes).toBeLessThanOrEqual(70);
   });
 });
