@@ -1,4 +1,4 @@
-import { createInitialGameState } from "./engine";
+import { createInitialGameState, createMachine } from "./engine";
 import type { GameState } from "./types";
 
 const STORAGE_KEY = "jankenman_yakuza_revenge_save_v1";
@@ -25,9 +25,14 @@ export function loadGameState(): GameState {
     ) {
       return createInitialGameState();
     }
+    const machines = parsed.machines.map((m) => ({
+      ...createMachine(m.id),
+      ...m,
+    }));
     return {
       ...createInitialGameState(),
       ...parsed,
+      machines,
     };
   } catch {
     return createInitialGameState();

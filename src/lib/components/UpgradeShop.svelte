@@ -6,6 +6,7 @@
     Eye,
     Flame,
     Layers,
+    Radar,
     Wrench,
   } from "lucide-svelte";
   import {
@@ -14,6 +15,7 @@
     COIN_TIERS,
     LUCKY_AUTO_CATCH_COST,
     ROULETTE_TABLES,
+    SENSOR_SPECS,
   } from "../game/constants";
   import { formatYen, getUpgradeCost } from "../game/engine";
   import type { MachineState, UpgradeKind } from "../game/types";
@@ -47,8 +49,11 @@
     current: string;
     next: string | null;
     cost: number | null;
-    icon: "coin" | "bet" | "roulette" | "auto" | "combo";
+    icon: "coin" | "bet" | "roulette" | "auto" | "combo" | "sensor";
   }
+
+  const sensorSpec = $derived(SENSOR_SPECS[machine.sensorLevel] ?? SENSOR_SPECS[0]);
+  const nextSensorSpec = $derived(SENSOR_SPECS[machine.sensorLevel + 1] ?? null);
 
   const rows = $derived<UpgradeRow[]>([
     {
@@ -97,6 +102,14 @@
       cost: getUpgradeCost(machine, "comboLevel"),
       icon: "combo",
     },
+    {
+      kind: "sensorLevel",
+      title: "基盤解析センサー（次手予測）",
+      current: sensorSpec.label,
+      next: nextSensorSpec ? nextSensorSpec.label : null,
+      cost: getUpgradeCost(machine, "sensorLevel"),
+      icon: "sensor",
+    },
   ]);
 </script>
 
@@ -127,6 +140,8 @@
               <Disc3 class="h-4 w-4 text-rose-400" />
             {:else if row.icon === "auto"}
               <Bot class="h-4 w-4 text-emerald-400" />
+            {:else if row.icon === "sensor"}
+              <Radar class="h-4 w-4 text-cyan-400" />
             {:else}
               <Flame class="h-4 w-4 text-orange-400" />
             {/if}

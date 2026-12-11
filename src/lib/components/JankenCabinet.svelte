@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Flame, Sparkles, Zap } from "lucide-svelte";
+  import { Flame, Radar, Sparkles, Zap } from "lucide-svelte";
   import {
     AUTO_INTERVALS_MS,
     BET_COUNTS,
@@ -34,6 +34,12 @@
     if (hand === "scissors") return "✌️";
     if (hand === "paper") return "✋";
     return "❓";
+  }
+
+  function handName(hand: Hand): string {
+    if (hand === "rock") return "グー";
+    if (hand === "scissors") return "チョキ";
+    return "パー";
   }
 
   function outcomeLabel(): { text: string; cls: string } {
@@ -166,6 +172,25 @@
         {/if}
       </div>
     </div>
+
+    <!-- センサー予測バー（基盤解析センサー搭載時） -->
+    {#if machine.nextHint}
+      <div
+        class="mt-2 flex items-center justify-between rounded-xl border border-cyan-500/40 bg-cyan-950/50 px-3 py-1.5 text-xs text-cyan-200"
+      >
+        <span class="inline-flex items-center gap-1.5 font-bold">
+          <Radar class="h-4 w-4 text-cyan-400" />
+          {#if machine.nextHint.mode === "exclude"}
+            次は <HandIcon hand={machine.nextHint.hand} sizeClass="h-4 w-4 inline" /> {handName(machine.nextHint.hand)} 以外が濃厚
+          {:else}
+            次手予測: <HandIcon hand={machine.nextHint.hand} sizeClass="h-4 w-4 inline" /> {handName(machine.nextHint.hand)}
+          {/if}
+        </span>
+        <span class="rounded bg-cyan-900/70 px-1.5 py-0.5 text-[10px] font-bold text-cyan-300">
+          精度 {machine.nextHint.accuracyPercent}%
+        </span>
+      </div>
+    {/if}
 
     <!-- 7セグ風メッセージウィンドウ -->
     <div

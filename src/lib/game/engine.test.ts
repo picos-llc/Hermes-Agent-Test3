@@ -82,6 +82,24 @@ describe("Jankenman Core Engine", () => {
     expect(tickRes.luckyClaims[0].autoCollected).toBe(true);
   });
 
+  it("基盤解析センサーをLv4まで強化すると100%次手を予測でき、手動で必ず勝てる", () => {
+    const state = createInitialGameState();
+    state.cash = 1_000_000;
+    for (let i = 0; i < 4; i++) {
+      expect(upgradeMachine(state, 1, "sensorLevel")).toBe(true);
+    }
+    const m = state.machines[0];
+    expect(m.sensorLevel).toBe(4);
+    expect(m.nextHint?.mode).toBe("predict");
+    expect(m.nextHint?.accuracyPercent).toBe(100);
+
+    const predicted = m.nextHint!.hand;
+    const counter =
+      predicted === "rock" ? "paper" : predicted === "scissors" ? "rock" : "scissors";
+    const { result } = playMachine(state, 1, counter);
+    expect(result?.outcome).toBe("win");
+  });
+
   it("金額フォーマットが億・万単位で正しく表示される", () => {
     expect(formatYen(1)).toBe("1円");
     expect(formatYen(100_000)).toBe("10万円");
