@@ -8,6 +8,7 @@
   } from "../game/constants";
   import { formatYen, getMachineBet } from "../game/engine";
   import type { Hand, MachineState } from "../game/types";
+  import HandIcon from "./HandIcon.svelte";
 
   interface Props {
     machine: MachineState;
@@ -149,20 +150,18 @@
       <div
         class="relative z-10 flex h-32 w-32 flex-col items-center justify-center rounded-full border-4 {lastResult?.outcome ===
         'win'
-          ? 'border-emerald-400 bg-emerald-950/60 shadow-[0_0_24px_rgba(52,211,153,0.5)]'
+          ? 'border-emerald-400 bg-emerald-950/60 shadow-[0_0_24px_rgba(52,211,153,0.5)] text-emerald-300'
           : lastResult?.outcome === 'lose'
-            ? 'border-rose-500 bg-rose-950/50'
-            : 'border-amber-400 bg-slate-900'} transition-colors"
+            ? 'border-rose-500 bg-rose-950/50 text-rose-300'
+            : 'border-amber-400 bg-slate-900 text-amber-300'} transition-colors"
       >
         <span class="text-[10px] font-bold tracking-widest text-slate-400">
           CPU
         </span>
-        <span class="text-5xl leading-none select-none">
-          {handEmoji(lastResult?.cpuHand)}
-        </span>
+        <HandIcon hand={lastResult?.cpuHand} sizeClass="h-14 w-14 my-0.5" />
         {#if lastResult}
-          <span class="mt-1 text-[11px] text-slate-300">
-            あなた: {handEmoji(lastResult.playerHand)}
+          <span class="inline-flex items-center gap-1 text-[11px] text-slate-300">
+            あなた: <HandIcon hand={lastResult.playerHand} sizeClass="h-4 w-4" />
           </span>
         {/if}
       </div>
@@ -217,7 +216,7 @@
           onclick={() => onPlay(btn.hand)}
           class="flex flex-col items-center justify-center rounded-xl border-2 border-slate-900 py-2 font-black shadow-[0_4px_0_#0f172a] active:translate-y-0.5 active:shadow-none disabled:cursor-not-allowed disabled:opacity-45 transition cursor-pointer {btn.color}"
         >
-          <span class="text-2xl leading-none">{btn.emoji}</span>
+          <HandIcon hand={btn.hand} sizeClass="h-7 w-7" />
           <span class="mt-1 text-xs">{btn.label}</span>
         </button>
       {/each}
