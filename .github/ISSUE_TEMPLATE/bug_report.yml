@@ -1,0 +1,67 @@
+name: 🐛 バグ報告
+description: アプリの不具合や表示崩れ、エラーなどを報告します
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        バグの報告ありがとうございます！再現や原因特定のため、わかる範囲で以下の項目をご記入ください。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 発生している問題
+      description: 何が起きているか、簡潔に教えてください。
+      placeholder: 例：〇〇ボタンを押しても反応せず、コンソールにエラーが出る。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順
+      description: 問題を再現するための手順を順に記載してください。
+      placeholder: |
+        1. トップページを開く
+        2. 「〇〇」をクリックする
+        3. エラーが表示される
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待される動作
+      description: 本来どのように動くべきだったかを教えてください。
+      placeholder: 例：〇〇の画面に遷移する。
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: スクリーンショット・ログ
+      description: 画面のスクリーンショットやエラーログがあれば貼り付けてください。
+    validations:
+      required: false
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: 動作環境
+      description: 発生した環境（OS、ブラウザ、端末など）を教えてください。
+      placeholder: |
+        - OS: iOS 18 / Windows 11 / macOS など
+        - ブラウザ: Chrome / Safari など
+        - デバイス: スマートフォン / PC
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 補足事項
+      description: その他、参考になりそうな情報があれば記載してください。
+    validations:
+      required: false
