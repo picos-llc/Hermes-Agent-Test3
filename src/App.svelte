@@ -7,7 +7,6 @@
     Coins,
     HandCoins,
     RotateCcw,
-    Sparkles,
     Volume2,
     VolumeX,
   } from "lucide-svelte";
@@ -26,9 +25,10 @@
     playMachine,
     purchaseNewMachine,
     tickGame,
+    upgradeAutoSensorSync,
     upgradeLuckyAutoCatch,
     upgradeMachine,
-    upgradeAutoSensorSync,
+    upgradeRouletteSkip,
   } from "./lib/game/engine";
   import { clearGameState, loadGameState, saveGameState } from "./lib/game/storage";
   import type {
@@ -39,9 +39,25 @@
     UpgradeKind,
   } from "./lib/game/types";
 
+  const baseUrl = import.meta.env.BASE_URL || "/";
+
   let game = $state<GameState>(loadGameState());
-  let toastMessage = $state<{ title: string; detail: string; tone: "danger" | "lucky" | "info" } | null>(null);
+  let toastMessage = $state<{
+    title: string;
+    detail: string;
+    tone: "danger" | "lucky" | "info";
+  } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // ルーレット焦らし回転演出ステート
+  let isSpinning = $state(false);
+  let spinIndex = $state<number | null>(null);
+  let spinTimer: ReturnType<typeof setTimeout> | null = null;
+  let floatingPop = $state<{
+    id: number;
+    text: string;
+    tone: "win" | "lose" | "draw";
+  } | null>(null);
 
   let storyDialogEl: HTMLDialogElement | undefined;
   let debtClearedDialogEl: HTMLDialogElement | undefined;
@@ -52,7 +68,6 @@
   );
   const collectionRule = $derived(getCurrentCollectionRule(game));
   const nextMachineCost = $derived(getNextMachineCost(game));
-  const cleared = $derived(isGameCleared(game));
 
   const collectionProgress = $derived(
     collectionRule
@@ -65,6 +80,10 @@
   const yakuzaProgress = $derived(
     ((game.initialYakuzaFunds - game.yakuzaFunds) / game.initialYakuzaFunds) * 100,
   );
+
+  function triggerPop(text: string, tone: "win" | "lose" | "draw") {
+    floatingPop = { id: Date.now() + Math.random(), text, tone };
+  }
 
   function showToast(
     title: string,
@@ -132,18 +151,73 @@
     saveGameState(game);
   }
 
+  function startRouletteSpin(
+    targetIndex: number,
+    payout: number,
+    multiplier: number,
+    collection: CollectionEvent | null,
+  ) {
+    if (spinTimer) clearTimeout(spinTimer);
+    isSpinning = true;
+    // 2周前後(12〜19ステップ)回ってtargetIndexにピタッと止まるように計算
+    const baseSteps = 12 + ((targetIndex - (spinIndex ?? 0) + 8) % 8);
+    const totalSteps = baseSteps;
+    let step = 0;
+    let current = ((targetIndex - totalSteps) % 8 + 8) % 8;
+
+    function tickStep() {
+      current = (current + 1) % 8;
+      spinIndex = current;
+      step += 1;
+
+      if (step >= totalSteps) {
+        isSpinning = false;
+        spinIndex = null;
+        retroAudio.playRouletteStop();
+        retroAudio.playWin(multiplier >= 10);
+        triggerPop(`+${formatYen(payout)} (×${multiplier})`, "win");
+        if (collection) handleCollections([collection]);
+        checkEnding();
+        saveGameState(game);
+        return;
+      }
+
+      retroAudio.playRouletteTick();
+      // 後半になるほど徐々に減速して焦らす
+      const progress = step / totalSteps;
+      const delay = Math.round(45 + progress * progress * 210);
+      spinTimer = setTimeout(tickStep, delay);
+    }
+
+    tickStep();
+  }
+
   function handlePlay(hand: Hand) {
+    if (isSpinning) return;
     retroAudio.playButton();
     const { result, collection } = playMachine(game, selectedMachine.id, hand);
-    if (result) {
-      if (result.outcome === "win") {
-        retroAudio.playWin(result.rouletteMultiplier >= 10);
-      } else if (result.outcome === "draw") {
-        retroAudio.playDraw();
-      } else {
-        retroAudio.playLose();
+    if (!result) return;
+
+    if (result.outcome === "win") {
+      if (!selectedMachine.rouletteSkip) {
+        startRouletteSpin(
+          result.rouletteIndex,
+          result.payout,
+          result.rouletteMultiplier,
+          collection,
+        );
+        return;
       }
+      retroAudio.playWin(result.rouletteMultiplier >= 10);
+      triggerPop(`+${formatYen(result.payout)} (×${result.rouletteMultiplier})`, "win");
+    } else if (result.outcome === "draw") {
+      retroAudio.playDraw();
+      triggerPop("アイコ！（返還）", "draw");
+    } else {
+      retroAudio.playLose();
+      triggerPop(`ズコッ -${formatYen(result.bet)}`, "lose");
     }
+
     if (collection) handleCollections([collection]);
     checkEnding();
     saveGameState(game);
@@ -163,6 +237,18 @@
         `${selectedMachine.name} AIオート連動 完了！`,
         "オート連打がセンサーの予測を使って最適手を選びます。",
         "lucky",
+      );
+      saveGameState(game);
+    }
+  }
+
+  function handleUpgradeRouletteSkip() {
+    if (upgradeRouletteSkip(game, selectedMachine.id)) {
+      retroAudio.playUpgrade();
+      showToast(
+        `${selectedMachine.name} ルーレットスキップ搭載！`,
+        "勝利時の焦らし演出をスキップして高速周回できます。",
+        "info",
       );
       saveGameState(game);
     }
@@ -205,6 +291,9 @@
 
   function handleResetGame() {
     if (!confirm("セーブデータを初期化して最初からやり直しますか？")) return;
+    if (spinTimer) clearTimeout(spinTimer);
+    isSpinning = false;
+    spinIndex = null;
     clearGameState();
     game = createInitialGameState();
     storyDialogEl?.showModal();
@@ -227,7 +316,6 @@
     return `${String(m).padStart(2, "0")}分${String(s).padStart(2, "0")}秒`;
   }
 
-  // Fallback for browsers without <dialog closedby="any">
   function enableDialogLightDismiss(dialog: HTMLDialogElement | undefined) {
     if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
     dialog.addEventListener("click", (event) => {
@@ -271,18 +359,30 @@
     return () => {
       clearInterval(intervalId);
       clearInterval(saveId);
+      if (spinTimer) clearTimeout(spinTimer);
       saveGameState(game);
     };
   });
 </script>
 
-<div class="relative min-h-screen bg-slate-950 text-slate-100">
+<div class="relative min-h-screen overflow-x-hidden bg-slate-950 text-slate-100">
+  <!-- 裏ゲーセン背景ビジュアル -->
+  <div
+    aria-hidden="true"
+    class="pointer-events-none fixed inset-0 z-0 bg-cover bg-center opacity-25"
+    style="background-image: url('{baseUrl}images/casino-bg.webp');"
+  ></div>
+  <div
+    aria-hidden="true"
+    class="pointer-events-none fixed inset-0 z-0 bg-gradient-to-b from-slate-950/80 via-slate-950/65 to-slate-950/95"
+  ></div>
+
   <!-- 上部ステータスバー -->
-  <header class="border-b border-slate-800 bg-slate-900/90 px-4 py-3 backdrop-blur">
+  <header class="relative z-10 border-b border-slate-800/80 bg-slate-900/85 px-4 py-3 backdrop-blur-md">
     <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
       <div>
         <div class="flex items-center gap-2">
-          <h1 class="text-lg font-black tracking-tight text-amber-400">
+          <h1 class="text-lg font-black tracking-tight text-amber-400 drop-shadow">
             ジャンケンマン 闇金逆襲エディション
           </h1>
           <span class="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-slate-300">
@@ -296,7 +396,7 @@
 
       <!-- 借金 & 闇金資金ゲージ -->
       <div class="flex flex-1 flex-wrap items-center justify-end gap-4">
-        <div class="min-w-52 flex-1 max-w-xs">
+        <div class="min-w-48 flex-1 max-w-xs">
           <div class="flex justify-between text-xs font-bold">
             <span class="text-rose-400">借金残高</span>
             <span>{game.debt === 0 ? "完済！" : formatYen(game.debt)}</span>
@@ -309,19 +409,26 @@
           </div>
         </div>
 
-        <div class="min-w-56 flex-1 max-w-xs">
-          <div class="flex justify-between text-xs font-bold">
-            <span class="inline-flex items-center gap-1 text-fuchsia-400">
-              <Building2 class="h-3.5 w-3.5" />
-              闇金会社の総資金
-            </span>
-            <span>{game.yakuzaFunds === 0 ? "廃業！" : formatYen(game.yakuzaFunds)}</span>
-          </div>
-          <div class="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-            <div
-              class="h-full bg-gradient-to-r from-fuchsia-500 to-amber-400 transition-all"
-              style="width: {100 - yakuzaProgress}%"
-            ></div>
+        <div class="flex min-w-60 flex-1 max-w-xs items-center gap-2.5">
+          <img
+            src="{baseUrl}images/yakuza-boss.webp"
+            alt="闇金オーナー"
+            class="h-10 w-10 shrink-0 rounded-full border-2 border-fuchsia-500 object-cover shadow-[0_0_10px_rgba(217,70,239,0.5)]"
+          />
+          <div class="flex-1">
+            <div class="flex justify-between text-xs font-bold">
+              <span class="inline-flex items-center gap-1 text-fuchsia-400">
+                <Building2 class="h-3.5 w-3.5" />
+                闇金の総資金
+              </span>
+              <span>{game.yakuzaFunds === 0 ? "廃業！" : formatYen(game.yakuzaFunds)}</span>
+            </div>
+            <div class="mt-1 h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                class="h-full bg-gradient-to-r from-fuchsia-500 to-amber-400 transition-all"
+                style="width: {100 - yakuzaProgress}%"
+              ></div>
+            </div>
           </div>
         </div>
 
@@ -353,7 +460,7 @@
 
   <!-- メイン3カラム -->
   <main
-    class="mx-auto grid max-w-7xl grid-cols-1 gap-4 p-4 lg:grid-cols-[260px_1fr_340px]"
+    class="relative z-10 mx-auto grid max-w-7xl grid-cols-1 gap-4 p-4 lg:grid-cols-[260px_1fr_340px]"
   >
     <!-- 左: 所有台リスト -->
     <MachineList
@@ -368,7 +475,7 @@
     <!-- 中央: 所持金 + 取り立て警戒 + 1円拾い + メイン筐体 -->
     <div class="flex flex-col gap-3">
       <div
-        class="grid grid-cols-1 gap-3 rounded-2xl border border-slate-800 bg-slate-900/75 p-4 sm:grid-cols-[1fr_auto]"
+        class="grid grid-cols-1 gap-3 rounded-2xl border border-slate-800/90 bg-slate-900/85 p-4 backdrop-blur sm:grid-cols-[1fr_auto]"
       >
         <div>
           <div class="flex items-baseline gap-2">
@@ -406,7 +513,7 @@
         <button
           type="button"
           onclick={handlePickUp}
-          class="flex items-center justify-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 px-4 py-3 text-sm font-black text-amber-300 hover:bg-amber-500/25 active:scale-95 transition cursor-pointer"
+          class="flex items-center justify-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/20 px-4 py-3 text-sm font-black text-amber-300 hover:bg-amber-500/30 active:scale-95 transition cursor-pointer"
         >
           <HandCoins class="h-5 w-5" />
           床の1円を拾う (+1円)
@@ -416,6 +523,9 @@
       <JankenCabinet
         machine={selectedMachine}
         cash={game.cash}
+        {isSpinning}
+        {spinIndex}
+        {floatingPop}
         onPlay={handlePlay}
       />
     </div>
@@ -427,6 +537,7 @@
       luckyAutoCatchLevel={game.luckyAutoCatchLevel}
       onUpgrade={handleUpgrade}
       onUpgradeAutoSensorSync={handleUpgradeAutoSensorSync}
+      onUpgradeRouletteSkip={handleUpgradeRouletteSkip}
       onUpgradeLuckyAuto={handleUpgradeLuckyAuto}
     />
   </main>
@@ -437,11 +548,15 @@
       type="button"
       onclick={handleClaimLucky}
       style="left: {game.luckyEvent.xPercent}%; top: {game.luckyEvent.yPercent}%;"
-      class="fixed z-40 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 rounded-full border-4 border-yellow-200 bg-gradient-to-br from-yellow-300 via-amber-400 to-orange-500 px-4 py-3 text-slate-950 shadow-[0_0_30px_rgba(250,204,21,0.9)] hover:scale-110 active:scale-95 transition-transform cursor-pointer"
+      class="fixed z-40 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 rounded-2xl border-2 border-yellow-300 bg-slate-950/90 px-3 py-2 text-yellow-200 shadow-[0_0_30px_rgba(250,204,21,0.9)] hover:scale-110 active:scale-95 transition-transform cursor-pointer"
     >
-      <Sparkles class="h-6 w-6" />
-      <span class="text-xs font-black whitespace-nowrap">黄金の闇金メダル！</span>
-      <span class="rounded bg-black/20 px-1.5 py-0.5 font-mono text-[10px] font-bold">
+      <img
+        src="{baseUrl}images/golden-medal.webp"
+        alt="黄金の闇金メダル"
+        class="h-12 w-12 rounded-full object-cover"
+      />
+      <span class="text-xs font-black whitespace-nowrap text-yellow-300">黄金の闇金メダル！</span>
+      <span class="rounded bg-yellow-400/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-yellow-200">
         あと {(game.luckyEvent.remainingMs / 1000).toFixed(1)}s
       </span>
     </button>
@@ -450,15 +565,30 @@
   <!-- トースト通知 -->
   {#if toastMessage}
     <div
-      class="fixed bottom-4 right-4 z-50 max-w-sm rounded-xl border px-4 py-3 shadow-2xl {toastMessage.tone ===
+      class="fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-3 rounded-xl border px-4 py-3 shadow-2xl {toastMessage.tone ===
       'danger'
         ? 'border-rose-500 bg-rose-950/95 text-rose-100'
         : toastMessage.tone === 'lucky'
           ? 'border-yellow-400 bg-amber-950/95 text-yellow-100'
           : 'border-sky-500 bg-slate-900/95 text-slate-100'}"
     >
-      <div class="text-sm font-black">{toastMessage.title}</div>
-      <div class="mt-0.5 text-xs opacity-90">{toastMessage.detail}</div>
+      {#if toastMessage.tone === "danger"}
+        <img
+          src="{baseUrl}images/yakuza-boss.webp"
+          alt="取り立て"
+          class="h-11 w-11 shrink-0 rounded-full border-2 border-rose-400 object-cover"
+        />
+      {:else if toastMessage.tone === "lucky"}
+        <img
+          src="{baseUrl}images/golden-medal.webp"
+          alt="黄金メダル"
+          class="h-10 w-10 shrink-0 rounded-full border border-yellow-300 object-cover"
+        />
+      {/if}
+      <div>
+        <div class="text-sm font-black">{toastMessage.title}</div>
+        <div class="mt-0.5 text-xs opacity-90">{toastMessage.detail}</div>
+      </div>
     </div>
   {/if}
 
@@ -473,16 +603,26 @@
     }}
     class="m-auto max-w-lg rounded-2xl border border-amber-500/40 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-xs"
   >
-    <h2 id="story-title" class="flex items-center gap-2 text-xl font-black text-amber-400">
-      <Coins class="h-6 w-6" />
-      闇金逆襲ストーリー
-    </h2>
-    <div class="mt-3 space-y-2.5 text-sm leading-relaxed text-slate-300">
+    <div class="flex items-center gap-4">
+      <img
+        src="{baseUrl}images/yakuza-boss.webp"
+        alt="闇金オーナー"
+        class="h-16 w-16 shrink-0 rounded-2xl border-2 border-fuchsia-500 object-cover shadow-lg"
+      />
+      <div>
+        <h2 id="story-title" class="flex items-center gap-2 text-xl font-black text-amber-400">
+          <Coins class="h-5 w-5" />
+          闇金逆襲ストーリー
+        </h2>
+        <p class="text-xs text-slate-400">「返せるもんなら返してみな！」</p>
+      </div>
+    </div>
+    <div class="mt-4 space-y-2.5 text-sm leading-relaxed text-slate-300">
       <p>
         悪質な罠にはめられ、あなたは <strong>1,000万円</strong> の借金を背負わされた。
       </p>
       <p>
-        金を貸している闇金業者が裏で経営する違法カジノの隅に置かれた、ボロい
+        闇金業者が裏で経営する違法カジノの隅に置かれた、ボロい
         <strong>「ジャンケンマン」</strong>（1円玉専用）。
       </p>
       <ul class="list-disc space-y-1 pl-5 text-xs text-slate-300">
@@ -523,7 +663,7 @@
     <form method="dialog" class="mt-5 flex justify-end">
       <button
         type="submit"
-        class="rounded-xl bg-emerald-500 px-5 py-2 text-sm font-black text-slate-950 hover:bg-emerald-400 cursor-pointer"
+        class="rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-black text-slate-950 hover:bg-emerald-400 cursor-pointer"
       >
         100億円を奪い尽くす！
       </button>
@@ -537,10 +677,17 @@
     aria-labelledby="ending-title"
     class="m-auto max-w-lg rounded-2xl border border-yellow-400 bg-slate-900 p-6 text-slate-100 shadow-2xl backdrop:bg-black/80"
   >
-    <h2 id="ending-title" class="flex items-center gap-2 text-2xl font-black text-yellow-300">
-      <Award class="h-7 w-7" />
-      完全勝利！闇金会社 廃業！！
-    </h2>
+    <div class="flex items-center gap-4">
+      <img
+        src="{baseUrl}images/yakuza-boss.webp"
+        alt="破産した闇金オーナー"
+        class="h-16 w-16 shrink-0 rounded-2xl border-2 border-slate-600 object-cover grayscale"
+      />
+      <h2 id="ending-title" class="flex items-center gap-2 text-2xl font-black text-yellow-300">
+        <Award class="h-7 w-7" />
+        完全勝利！闇金会社 廃業！！
+      </h2>
+    </div>
     <p class="mt-3 text-sm text-slate-200">
       借金1,000万円を完済したうえ、闇金会社の総資金100億円をすべてむしり取り、見事廃業に追い込んだ！
     </p>

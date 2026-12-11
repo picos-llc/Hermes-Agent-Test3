@@ -9,3 +9,24 @@
 .font-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Noto Sans JP", monospace;
 }
+
+@keyframes floatUpFade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.85);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -36px) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-float-pop {
+    animation: floatUpFade 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}

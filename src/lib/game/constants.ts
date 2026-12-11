@@ -18,19 +18,20 @@ export const BET_COUNT_COSTS = [
 ] as const;
 
 // 外周ルーレット8マスの倍率テーブル（Lv0〜Lv10）
+// 12時(idx=0)から時計回りに配置し、一番下(idx=4)に最大倍率を置いて大小を散らす
 // Lv0は期待値ややマイナス（貧乏時は容赦なく渋く、床の1円拾いが必要になる）
 export const ROULETTE_TABLES: readonly (readonly number[])[] = [
-  [0, 1, 1, 2, 2, 2, 3, 4], // Lv0: avg 1.875x (期待値マイナス)
-  [1, 1, 2, 2, 2, 3, 4, 5], // Lv1: avg 2.5x (プラス転換)
-  [1, 2, 2, 3, 3, 4, 5, 6], // Lv2: avg 3.25x
-  [2, 2, 3, 3, 4, 5, 6, 8], // Lv3: avg 4.125x
-  [2, 3, 3, 4, 5, 6, 8, 12], // Lv4: avg 5.375x
-  [3, 4, 5, 6, 8, 10, 12, 16], // Lv5: avg 8.0x
-  [4, 5, 6, 8, 10, 14, 18, 25], // Lv6: avg 11.25x
-  [5, 6, 8, 12, 15, 20, 25, 35], // Lv7: avg 15.75x
-  [6, 8, 10, 14, 18, 22, 28, 36], // Lv8: avg 17.75x
-  [8, 10, 14, 18, 22, 28, 36, 48], // Lv9: avg 23.0x
-  [10, 14, 18, 24, 30, 38, 48, 64], // Lv10: avg 30.75x
+  [1, 2, 0, 3, 4, 1, 2, 2], // Lv0: avg 1.875x (期待値マイナス)
+  [1, 3, 2, 4, 5, 1, 2, 2], // Lv1: avg 2.5x (プラス転換)
+  [1, 4, 2, 5, 6, 2, 3, 3], // Lv2: avg 3.25x
+  [2, 5, 3, 6, 8, 2, 4, 3], // Lv3: avg 4.125x
+  [2, 6, 3, 8, 12, 3, 5, 4], // Lv4: avg 5.375x
+  [3, 8, 5, 12, 16, 4, 10, 6], // Lv5: avg 8.0x
+  [4, 10, 6, 18, 25, 5, 14, 8], // Lv6: avg 11.25x
+  [5, 15, 8, 25, 35, 6, 20, 12], // Lv7: avg 15.75x
+  [6, 18, 10, 28, 36, 8, 22, 14], // Lv8: avg 17.75x
+  [8, 22, 14, 36, 48, 10, 28, 18], // Lv9: avg 23.0x
+  [10, 30, 18, 48, 64, 14, 38, 24], // Lv10: avg 30.75x
 ];
 
 export const ROULETTE_COSTS = [
@@ -63,6 +64,7 @@ export const COMBO_COSTS = [
 // 基盤解析センサー（CPUの次手予測、Lv0〜Lv4）
 export const SENSOR_COSTS = [0, 100, 1_500, 25_000, 400_000] as const;
 export const AUTO_SENSOR_SYNC_COST = 5_000_000;
+export const ROULETTE_SKIP_COST = 15_000;
 export const SENSOR_SPECS = [
   { accuracy: 0, mode: null, label: "未搭載" },
   { accuracy: 65, mode: "exclude", label: "消去法 (65%)" },

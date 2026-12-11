@@ -4,6 +4,7 @@
     CircleDollarSign,
     Disc3,
     Eye,
+    FastForward,
     Flame,
     Layers,
     Radar,
@@ -15,6 +16,7 @@
     BET_COUNTS,
     COIN_TIERS,
     LUCKY_AUTO_CATCH_COST,
+    ROULETTE_SKIP_COST,
     ROULETTE_TABLES,
     SENSOR_SPECS,
   } from "../game/constants";
@@ -27,6 +29,7 @@
     luckyAutoCatchLevel: number;
     onUpgrade: (kind: UpgradeKind) => void;
     onUpgradeAutoSensorSync: () => void;
+    onUpgradeRouletteSkip: () => void;
     onUpgradeLuckyAuto: () => void;
   }
 
@@ -36,6 +39,7 @@
     luckyAutoCatchLevel,
     onUpgrade,
     onUpgradeAutoSensorSync,
+    onUpgradeRouletteSkip,
     onUpgradeLuckyAuto,
   }: Props = $props();
 
@@ -208,6 +212,42 @@
         >
           <span>{reqMet ? "連動チップ搭載" : "条件未達 (オート+センサー)"}</span>
           <span>{formatYen(AUTO_SENSOR_SYNC_COST)}</span>
+        </button>
+      {/if}
+    </div>
+
+    <!-- ルーレット演出スキップ -->
+    <div class="rounded-xl border border-amber-500/30 bg-slate-950/80 p-2.5">
+      <div class="flex items-center justify-between">
+        <span class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
+          <FastForward class="h-4 w-4 text-amber-400" />
+          ルーレット演出スキップ
+        </span>
+        <span class="text-[11px] text-slate-400">
+          {machine.rouletteSkip ? "スキップON" : "通常演出"}
+        </span>
+      </div>
+      <p class="mt-1 text-[11px] text-slate-400">
+        勝利時のルーレット焦らし回転をカットして即座に配当確定します。
+      </p>
+      {#if machine.rouletteSkip}
+        <div
+          class="mt-2 rounded-lg bg-amber-950/60 px-2.5 py-1 text-center text-[11px] font-bold text-amber-300"
+        >
+          高速処理チップ搭載済み
+        </div>
+      {:else}
+        <button
+          type="button"
+          disabled={cash < ROULETTE_SKIP_COST}
+          onclick={onUpgradeRouletteSkip}
+          class="mt-2 flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-bold transition cursor-pointer {cash >=
+          ROULETTE_SKIP_COST
+            ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+            : 'bg-slate-800 text-slate-500 cursor-not-allowed'}"
+        >
+          <span>演出スキップを搭載</span>
+          <span>{formatYen(ROULETTE_SKIP_COST)}</span>
         </button>
       {/if}
     </div>
