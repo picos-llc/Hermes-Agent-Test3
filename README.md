@@ -1,12 +1,13 @@
 # Hermes-Agent-Test3
 
-Discordだけでソフトウェアを開発しよう体験会3 用のリポジトリです。
+PC向けインクリメンタルゲーム「ジャンケンマン 闇金逆襲エディション」の開発リポジトリです。
 
 ## 技術スタック
 
-- Vite + React 19 + TypeScript
+- Svelte 5 + TypeScript + Vite
 - Tailwind CSS v4
-- lucide-react
+- lucide-svelte
+- Vitest
 
 ## 構成
 
@@ -19,4 +20,5 @@ Discordだけでソフトウェアを開発しよう体験会3 用のリポジ�
 npm install
 npm run dev
 npm run build
+npm test
 ```
