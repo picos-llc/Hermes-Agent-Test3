@@ -16,15 +16,39 @@ export interface SensorHint {
   accuracyPercent: number;
 }
 
+export interface RouletteSpec {
+  cost: number | null;
+  weights: readonly number[];
+  baseBoost: number;
+  label: string;
+}
+
+export type FloorCoinKind = "yen_1" | "pile_5" | "pile_10" | "emergency_drop";
+
+export interface FloorCoin {
+  id: number;
+  kind: FloorCoinKind;
+  value: number;
+  x: number;
+  z: number;
+  yaw: number;
+  spawnedAtMs: number;
+}
+
 export type LuckyRewardKind = "jackpot_cash" | "all_fever";
 
 export interface LuckyEventState {
   id: number;
   kind: LuckyRewardKind;
-  xPercent: number;
-  yPercent: number;
+  orbitCenterX: number;
+  orbitCenterZ: number;
+  orbitHeight: number;
+  orbitRadius: number;
+  orbitAngle: number;
+  orbitSpeed: number;
   remainingMs: number;
   maxMs: number;
+  autoCatchRemainingMs: number | null;
 }
 
 export interface LuckyClaimResult {
@@ -34,18 +58,29 @@ export interface LuckyClaimResult {
   collection: CollectionEvent | null;
 }
 
+export interface PlayerPose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+}
+
 export interface PlayResult {
   machineId: number;
   playerHand: Hand;
   cpuHand: Hand;
   outcome: Outcome;
   bet: number;
-  rouletteIndex: number;
+  rouletteIndex: number; // 0..11 on win, -1 on draw/lose
+  rouletteWedgeValue: number;
+  rouletteBaseBoost: number;
   rouletteMultiplier: number;
   comboMultiplier: number;
-  isFever: boolean;
+  feverMultiplier: number;
   payout: number;
   netProfit: number;
+  isAuto: boolean;
   timestamp: number;
 }
 
@@ -60,15 +95,15 @@ export interface MachineState {
   sensorLevel: number;
   autoSensorSync: boolean;
   rouletteSkip: boolean;
-  nextCpuHand: Hand;
-  nextHint: SensorHint | null;
   winStreak: number;
   feverGauge: number;
   feverRemainingMs: number;
   autoCooldownMs: number;
-  lastResult: PlayResult | null;
+  nextCpuHand: Hand;
+  nextHint: SensorHint | null;
   totalEarned: number;
   totalPlays: number;
+  lastResult: PlayResult | null;
 }
 
 export interface CollectionEvent {
@@ -76,6 +111,11 @@ export interface CollectionEvent {
   remainingDebt: number;
   debtCleared: boolean;
   nextThreshold: number | null;
+}
+
+export interface FloorCoinCollectResult {
+  coin: FloorCoin;
+  collection: CollectionEvent | null;
 }
 
 export interface GameState {
@@ -90,13 +130,45 @@ export interface GameState {
   collectionCount: number;
   machines: MachineState[];
   selectedMachineId: number;
+  floorCoins: FloorCoin[];
+  floorCoinSpawnCooldownMs: number;
   luckyEvent: LuckyEventState | null;
   luckySpawnCooldownMs: number;
-  luckyAutoCatchLevel: number; // 0: 手動のみ, 1: 自動キャッチ解放
+  luckyAutoCatchLevel: number;
   luckyEventsClaimed: number;
   elapsedMs: number;
   storySeen: boolean;
   debtClearedSeen: boolean;
   endingSeen: boolean;
   muted: boolean;
+  playerPose: PlayerPose;
+}
+
+export type PersistedGameStateV1 = GameState & {
+  saveVersion: 1;
+};
+
+export interface RectZone {
+  name: string;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface ObstacleBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface CabinetSlot {
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  halfX: number;
+  halfZ: number;
 }
