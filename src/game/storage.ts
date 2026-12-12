@@ -14,6 +14,7 @@ import {
   MAX_MACHINES,
   ROOM_WALK_BOUNDS,
   ROULETTE_SPECS,
+  ROULETTE_WEDGES,
   SENSOR_COSTS,
 } from "./constants";
 import {
@@ -29,12 +30,15 @@ import type {
   Hand,
   LuckyEventState,
   MachineState,
+  Outcome,
   PersistedGameStateV1,
+  PlayResult,
 } from "./types";
 
 export const STORAGE_KEY_3D = "jankenman_yakuza_3d_save_v1";
 
 const VALID_HANDS = new Set<Hand>(["rock", "scissors", "paper"]);
+const VALID_OUTCOMES = new Set<Outcome>(["win", "draw", "lose"]);
 const VALID_FLOOR_COIN_KINDS = new Set<FloorCoinKind>([
   "yen_1",
   "pile_5",
@@ -42,9 +46,17 @@ const VALID_FLOOR_COIN_KINDS = new Set<FloorCoinKind>([
   "emergency_drop",
 ]);
 
+function normalizeZero(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.max(min, Math.min(max, Math.floor(value)));
+  if (!isFiniteNumber(value)) return normalizeZero(fallback);
+  return normalizeZero(Math.max(min, Math.min(max, Math.floor(value))));
 }
 
 function clampFinite(
@@ -53,8 +65,75 @@ function clampFinite(
   max: number,
   fallback: number,
 ): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.max(min, Math.min(max, value));
+  if (!isFiniteNumber(value)) return normalizeZero(fallback);
+  return normalizeZero(Math.max(min, Math.min(max, value)));
+}
+
+export function sanitizeLastResult(raw: unknown): PlayResult | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const candidate = raw as Partial<PlayResult>;
+
+  if (
+    !isFiniteNumber(candidate.machineId) ||
+    !Number.isInteger(candidate.machineId) ||
+    candidate.machineId < 1 ||
+    candidate.machineId > MAX_MACHINES ||
+    !candidate.playerHand ||
+    !VALID_HANDS.has(candidate.playerHand) ||
+    !candidate.cpuHand ||
+    !VALID_HANDS.has(candidate.cpuHand) ||
+    !candidate.outcome ||
+    !VALID_OUTCOMES.has(candidate.outcome) ||
+    !isFiniteNumber(candidate.bet) ||
+    candidate.bet < 1 ||
+    !isFiniteNumber(candidate.rouletteIndex) ||
+    !Number.isInteger(candidate.rouletteIndex) ||
+    candidate.rouletteIndex < -1 ||
+    candidate.rouletteIndex >= ROULETTE_WEDGES.length ||
+    !isFiniteNumber(candidate.rouletteWedgeValue) ||
+    candidate.rouletteWedgeValue < 0 ||
+    !isFiniteNumber(candidate.rouletteBaseBoost) ||
+    candidate.rouletteBaseBoost < 0 ||
+    !isFiniteNumber(candidate.rouletteMultiplier) ||
+    candidate.rouletteMultiplier < 0 ||
+    !isFiniteNumber(candidate.comboMultiplier) ||
+    candidate.comboMultiplier < 0 ||
+    !isFiniteNumber(candidate.feverMultiplier) ||
+    candidate.feverMultiplier < 1 ||
+    !isFiniteNumber(candidate.payout) ||
+    candidate.payout < 0 ||
+    !isFiniteNumber(candidate.netProfit) ||
+    typeof candidate.isAuto !== "boolean" ||
+    !isFiniteNumber(candidate.timestamp) ||
+    candidate.timestamp < 0
+  ) {
+    return null;
+  }
+
+  if (candidate.outcome === "win" && candidate.rouletteIndex < 0) {
+    return null;
+  }
+  if (candidate.outcome !== "win" && candidate.rouletteIndex !== -1) {
+    return null;
+  }
+
+  return {
+    machineId: normalizeZero(candidate.machineId),
+    playerHand: candidate.playerHand,
+    cpuHand: candidate.cpuHand,
+    outcome: candidate.outcome,
+    bet: normalizeZero(candidate.bet),
+    rouletteIndex: normalizeZero(candidate.rouletteIndex),
+    rouletteWedgeValue: normalizeZero(candidate.rouletteWedgeValue),
+    rouletteBaseBoost: normalizeZero(candidate.rouletteBaseBoost),
+    rouletteMultiplier: normalizeZero(candidate.rouletteMultiplier),
+    comboMultiplier: normalizeZero(candidate.comboMultiplier),
+    feverMultiplier: normalizeZero(candidate.feverMultiplier),
+    payout: normalizeZero(candidate.payout),
+    netProfit: normalizeZero(candidate.netProfit),
+    isAuto: candidate.isAuto,
+    timestamp: normalizeZero(candidate.timestamp),
+  };
 }
 
 function sanitizeMachine(raw: Partial<MachineState>, index: number): MachineState {
@@ -98,7 +177,7 @@ function sanitizeMachine(raw: Partial<MachineState>, index: number): MachineStat
         ? {
             mode: raw.nextHint.mode,
             hand: raw.nextHint.hand,
-            accuracyPercent: raw.nextHint.accuracyPercent,
+            accuracyPercent: normalizeZero(raw.nextHint.accuracyPercent),
           }
         : buildSensorHint(nextCpuHand, sensorLevel);
 
@@ -126,7 +205,7 @@ function sanitizeMachine(raw: Partial<MachineState>, index: number): MachineStat
     nextHint,
     totalEarned: clampFinite(raw.totalEarned, 0, Number.MAX_SAFE_INTEGER, 0),
     totalPlays: clampInt(raw.totalPlays, 0, Number.MAX_SAFE_INTEGER, 0),
-    lastResult: raw.lastResult ?? null,
+    lastResult: sanitizeLastResult(raw.lastResult),
   };
 }
 
@@ -164,13 +243,10 @@ function sanitizeFloorCoins(raw: unknown): FloorCoin[] {
     result.push({
       id: coinId,
       kind: candidate.kind,
-      value: Math.floor(candidate.value),
+      value: normalizeZero(Math.floor(candidate.value)),
       x: clampFinite(candidate.x, ROOM_WALK_BOUNDS.minX, ROOM_WALK_BOUNDS.maxX, 0),
       z: clampFinite(candidate.z, ROOM_WALK_BOUNDS.minZ, ROOM_WALK_BOUNDS.maxZ, 0),
-      yaw:
-        typeof candidate.yaw === "number" && Number.isFinite(candidate.yaw)
-          ? candidate.yaw
-          : 0,
+      yaw: isFiniteNumber(candidate.yaw) ? normalizeZero(candidate.yaw) : 0,
       spawnedAtMs: clampFinite(
         candidate.spawnedAtMs,
         0,
@@ -212,11 +288,9 @@ function sanitizeLuckyEvent(
     orbitCenterZ: clampFinite(candidate.orbitCenterZ, -4, 4, -0.5),
     orbitHeight: clampFinite(candidate.orbitHeight, 1.8, 3.2, 2.3),
     orbitRadius: clampFinite(candidate.orbitRadius, 1.0, 4.0, 2.2),
-    orbitAngle:
-      typeof candidate.orbitAngle === "number" &&
-      Number.isFinite(candidate.orbitAngle)
-        ? candidate.orbitAngle
-        : 0,
+    orbitAngle: isFiniteNumber(candidate.orbitAngle)
+      ? normalizeZero(candidate.orbitAngle)
+      : 0,
     orbitSpeed: clampFinite(candidate.orbitSpeed, 0.2, 3.0, 1.0),
     remainingMs: Math.max(1, remainingMs),
     maxMs: clampFinite(

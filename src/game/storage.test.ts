@@ -7,11 +7,13 @@ import {
   PILLAR_OBSTACLE_BOXES,
   ROOM_WALK_BOUNDS,
   TERMINAL_OBSTACLE_BOX,
+  TERMINAL_POSE,
 } from "./constants";
 import { createInitialGameState } from "./engine";
 import {
   clearGameState,
   loadGameState,
+  sanitizeLastResult,
   saveGameState,
   STORAGE_KEY_3D,
 } from "./storage";
@@ -239,4 +241,140 @@ describe("Jankenman 3D Storage Persistence", () => {
       pushedPillar.z < pillar.maxZ;
     expect(insidePillar).toBe(false);
   });
+
+  it("5. F-07: 破損した lastResult を null に正規化し、-0 をすべて +0 へ変換する", () => {
+    expect(sanitizeLastResult("bad")).toBeNull();
+    expect(sanitizeLastResult([])).toBeNull();
+    expect(sanitizeLastResult({ payout: null })).toBeNull();
+    expect(
+      sanitizeLastResult({
+        machineId: 1,
+        playerHand: "rock",
+        cpuHand: "scissors",
+        outcome: "win",
+        bet: 10,
+        rouletteIndex: -1, // win なのに -1 は不正
+        rouletteWedgeValue: 1,
+        rouletteBaseBoost: 1,
+        rouletteMultiplier: 1,
+        comboMultiplier: 1,
+        feverMultiplier: 1,
+        payout: 10,
+        netProfit: 0,
+        isAuto: false,
+        timestamp: 100,
+      }),
+    ).toBeNull();
+
+    const validLastResult = {
+      machineId: 1,
+      playerHand: "rock" as const,
+      cpuHand: "scissors" as const,
+      outcome: "win" as const,
+      bet: 10,
+      rouletteIndex: 2,
+      rouletteWedgeValue: 2,
+      rouletteBaseBoost: 1,
+      rouletteMultiplier: 2,
+      comboMultiplier: 1,
+      feverMultiplier: 1,
+      payout: 20,
+      netProfit: 10,
+      isAuto: false,
+      timestamp: 1234,
+    };
+
+    const rawJsonWithNegativeZero = `{
+      "cash": -0,
+      "peakCash": -0,
+      "debt": 1000,
+      "yakuzaFunds": 1000,
+      "totalRepaid": -0,
+      "totalPickedUpYen": -0,
+      "elapsedMs": -0,
+      "machines": [
+        { "id": 1, "lastResult": "bad" },
+        { "id": 2, "lastResult": { "payout": null, "machineId": 2 } },
+        { "id": 3, "lastResult": ${JSON.stringify(validLastResult)} }
+      ],
+      "floorCoins": [
+        { "id": 1, "kind": "yen_1", "value": 1, "x": -0, "z": -0, "yaw": -0, "spawnedAtMs": -0 }
+      ],
+      "luckyEvent": {
+        "id": 1,
+        "kind": "jackpot_cash",
+        "orbitCenterX": -0,
+        "orbitCenterZ": -0,
+        "orbitHeight": 2.3,
+        "orbitRadius": 2.0,
+        "orbitAngle": -0,
+        "orbitSpeed": 1.0,
+        "remainingMs": 5000,
+        "maxMs": 10000
+      },
+      "playerPose": { "x": -0, "y": 1.52, "z": -0, "yaw": -0, "pitch": -0 }
+    }`;
+
+    localStorage.setItem(STORAGE_KEY_3D, rawJsonWithNegativeZero);
+    const loaded = loadGameState();
+
+    expect(loaded.machines[0].lastResult).toBeNull();
+    expect(loaded.machines[1].lastResult).toBeNull();
+    expect(loaded.machines[2].lastResult).toEqual(validLastResult);
+
+    expect(Object.is(loaded.cash, -0)).toBe(false);
+    expect(Object.is(loaded.totalRepaid, -0)).toBe(false);
+    expect(Object.is(loaded.elapsedMs, -0)).toBe(false);
+    expect(Object.is(loaded.floorCoins[0].x, -0)).toBe(false);
+    expect(Object.is(loaded.floorCoins[0].z, -0)).toBe(false);
+    expect(Object.is(loaded.floorCoins[0].yaw, -0)).toBe(false);
+    expect(Object.is(loaded.floorCoins[0].spawnedAtMs, -0)).toBe(false);
+    expect(Object.is(loaded.luckyEvent?.orbitAngle, -0)).toBe(false);
+    expect(Object.is(loaded.playerPose.x, -0)).toBe(false);
+    expect(Object.is(loaded.playerPose.z, -0)).toBe(false);
+    expect(Object.is(loaded.playerPose.yaw, -0)).toBe(false);
+    expect(Object.is(loaded.playerPose.pitch, -0)).toBe(false);
+  });
+
+  it("6. F-04(Storage): 10台稼働セーブ復元時に端末・1号機オフセンター座標が全パディングAABB外へ押し出される", () => {
+    const r = ROOM_WALK_BOUNDS.playerRadius;
+    const allObstacles = [
+      ...PILLAR_OBSTACLE_BOXES,
+      TERMINAL_OBSTACLE_BOX,
+      ...CABINET_SLOTS.map((slot) => ({
+        minX: slot.x - slot.halfX,
+        maxX: slot.x + slot.halfX,
+        minZ: slot.z - slot.halfZ,
+        maxZ: slot.z + slot.halfZ,
+      })),
+    ];
+
+    const poses = [
+      { x: TERMINAL_POSE.x, y: 1.52, z: TERMINAL_POSE.z, yaw: 0, pitch: 0 },
+      { x: -2.35, y: 1.52, z: 1.15, yaw: 0, pitch: 0 },
+    ];
+
+    for (const pose of poses) {
+      localStorage.setItem(
+        STORAGE_KEY_3D,
+        JSON.stringify({
+          cash: 1000,
+          debt: 1000,
+          yakuzaFunds: 1000,
+          machines: Array.from({ length: 10 }, (_, idx) => ({ id: idx + 1 })),
+          playerPose: pose,
+        }),
+      );
+      const restored = loadGameState().playerPose;
+      for (const box of allObstacles) {
+        const insidePadded =
+          restored.x > box.minX - r &&
+          restored.x < box.maxX + r &&
+          restored.z > box.minZ - r &&
+          restored.z < box.maxZ + r;
+        expect(insidePadded).toBe(false);
+      }
+    }
+  });
 });
+

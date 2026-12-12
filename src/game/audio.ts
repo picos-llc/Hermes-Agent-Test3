@@ -194,8 +194,7 @@ class GameAudio {
     if (
       !force &&
       distance !== undefined &&
-      Number.isFinite(distance) &&
-      distance > AUDIO_PROXIMITY_MAX_METERS
+      (!Number.isFinite(distance) || distance > AUDIO_PROXIMITY_MAX_METERS)
     ) {
       return false;
     }
@@ -205,7 +204,6 @@ class GameAudio {
     if (now - prev < spec.minIntervalMs) {
       return true;
     }
-    this.lastPlayedAt.set(spec.throttleKey, now);
 
     const distanceFactor =
       !force && distance !== undefined && Number.isFinite(distance)
@@ -229,22 +227,29 @@ class GameAudio {
             ? (base.cloneNode(true) as HTMLAudioElement)
             : new Audio(this.resolveSoundUrl(key));
         inst.volume = volume;
-        const result = inst.play?.();
-        if (result && typeof result.catch === "function") {
-          result.catch(() => {});
+        if (typeof inst.play === "function") {
+          const result = inst.play();
+          if (result && typeof result.catch === "function") {
+            result.catch(() => {});
+          }
+          this.lastPlayedAt.set(spec.throttleKey, now);
+          return true;
         }
-        return true;
       } catch {
         // Fallback to Web Audio oscillator below
       }
     }
 
-    return this.beep(
+    const beeped = this.beep(
       spec.beep.freq,
       spec.beep.duration,
       spec.beep.type,
       spec.beep.volume * distanceFactor,
     );
+    if (beeped) {
+      this.lastPlayedAt.set(spec.throttleKey, now);
+    }
+    return beeped;
   }
 
   playButton(options: AudioPlayOptions = { force: true }): boolean {

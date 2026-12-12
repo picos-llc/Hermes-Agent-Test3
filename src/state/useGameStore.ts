@@ -669,7 +669,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     tick: (deltaMs) => {
-      const safeDelta = Math.max(0, Math.min(deltaMs, 1000));
+      const safeDelta = Number.isFinite(deltaMs)
+        ? Math.max(0, Math.min(deltaMs, 1000))
+        : 0;
       const draft = cloneGameState(get().game);
       draft.playerPose = { ...gameAnimationBus.livePlayerPose };
 
@@ -694,7 +696,18 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         }
       }
 
-      const { plays, collections, luckyClaims } = tickGame(draft, safeDelta);
+      const spinningKeys = Object.keys(get().spinningMachineIds);
+      const skipAutoMachineIds =
+        spinningKeys.length > 0
+          ? new Set(spinningKeys.map((k) => Number(k)).filter(Number.isFinite))
+          : undefined;
+
+      const { plays, collections, luckyClaims } = tickGame(
+        draft,
+        safeDelta,
+        Math.random,
+        skipAutoMachineIds ? { skipAutoMachineIds } : undefined,
+      );
       set({ game: draft });
 
       if (magnetCollected.length > 0) {
@@ -706,26 +719,32 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
       const nowMs =
         typeof performance !== "undefined" ? performance.now() : Date.now();
+      const activeSpinning = get().spinningMachineIds;
       for (const play of plays) {
-        gameAnimationBus.buttonPresses[play.machineId] = {
-          machineId: play.machineId,
-          hand: play.playerHand,
-          triggeredAtMs: nowMs,
-          isAuto: true,
-        };
+        const isMachineSpinning = Boolean(activeSpinning[play.machineId]);
+        if (!isMachineSpinning) {
+          gameAnimationBus.buttonPresses[play.machineId] = {
+            machineId: play.machineId,
+            hand: play.playerHand,
+            triggeredAtMs: nowMs,
+            isAuto: true,
+          };
+        }
 
         const dist = gameAnimationBus.cameraDistanceToMachine(play.machineId);
         if (play.outcome === "win") {
           const m = draft.machines.find((item) => item.id === play.machineId);
-          gameAnimationBus.rouletteChases[play.machineId] = {
-            machineId: play.machineId,
-            active: false,
-            currentWedge: Math.max(0, play.rouletteIndex),
-            targetWedge: Math.max(0, play.rouletteIndex),
-            step: 0,
-            totalSteps: 0,
-            startedAtMs: nowMs,
-          };
+          if (!isMachineSpinning) {
+            gameAnimationBus.rouletteChases[play.machineId] = {
+              machineId: play.machineId,
+              active: false,
+              currentWedge: Math.max(0, play.rouletteIndex),
+              targetWedge: Math.max(0, play.rouletteIndex),
+              step: 0,
+              totalSteps: 0,
+              startedAtMs: nowMs,
+            };
+          }
           pushCoinBurst({
             machineId: play.machineId,
             amount: play.payout,
@@ -971,6 +990,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     openTerminal: () => {
+      const current = get();
+      if (current.activeModal !== "none" || current.uiMode === "modal") {
+        return;
+      }
       unlockPointerSafely();
       set({
         uiMode: "terminal",
@@ -998,6 +1021,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     dismissModal: () => {
       const current = get();
+      if (current.uiMode !== "modal" || current.activeModal === "none") {
+        return;
+      }
       if (current.activeModal === "story" && !current.game.storySeen) {
         const draft = cloneGameState(current.game);
         draft.storySeen = true;
@@ -1212,6 +1238,9 @@ function registerWindowBridge(): void {
           return { ok: false, reason: "no_target" };
         }
         if (target.kind === "terminal") {
+          if (s.activeModal !== "none" || s.uiMode === "modal") {
+            return { ok: false, reason: "modal_open" };
+          }
           s.openTerminal();
           return { ok: true, kind: "terminal" };
         }
@@ -1228,6 +1257,9 @@ function registerWindowBridge(): void {
       }
 
       if (targetId === "terminal") {
+        if (s.activeModal !== "none" || s.uiMode === "modal") {
+          return { ok: false, reason: "modal_open" };
+        }
         s.openTerminal();
         return { ok: true, kind: "terminal" };
       }
@@ -1235,7 +1267,11 @@ function registerWindowBridge(): void {
         return s.claimLuckyAction(false);
       }
       if (targetId.startsWith("floor_coin:")) {
-        const coinId = Number(targetId.slice("floor_coin:".length));
+        const rawId = targetId.slice("floor_coin:".length);
+        if (rawId.trim().length === 0) {
+          return { ok: false, reason: "invalid_coin_id" };
+        }
+        const coinId = Number(rawId);
         if (!Number.isFinite(coinId)) {
           return { ok: false, reason: "invalid_coin_id" };
         }
@@ -1243,6 +1279,9 @@ function registerWindowBridge(): void {
       }
       if (targetId.startsWith("button:")) {
         const parts = targetId.split(":");
+        if (parts.length !== 3 || parts[1].trim().length === 0) {
+          return { ok: false, reason: "invalid_button_id" };
+        }
         const machineId = Number(parts[1]);
         const hand = parts[2] as Hand;
         if (

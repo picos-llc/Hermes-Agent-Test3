@@ -63,12 +63,25 @@ const ZONE_AREAS = FLOOR_COIN_SPAWN_ZONES.map(
 );
 const TOTAL_ZONE_AREA = ZONE_AREAS.reduce((sum, a) => sum + a, 0);
 
+function normalizeZero(value: number): number {
+  return value === 0 ? 0 : value;
+}
+
 function clampNumber(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+  if (typeof value !== "number" || Number.isNaN(value)) {
+    return normalizeZero(min);
+  }
+  if (value === -Infinity) return normalizeZero(min);
+  if (value === Infinity) return normalizeZero(max);
+  return normalizeZero(Math.max(min, Math.min(max, value)));
 }
 
 function clampRouletteLevel(level: number): number {
-  return clampNumber(Math.floor(level), 0, ROULETTE_SPECS.length - 1);
+  const maxLevel = ROULETTE_SPECS.length - 1;
+  if (typeof level !== "number" || Number.isNaN(level)) return 0;
+  if (level === Infinity) return maxLevel;
+  if (level === -Infinity) return 0;
+  return clampNumber(Math.floor(level), 0, maxLevel);
 }
 
 export function buildSensorHint(
@@ -253,30 +266,38 @@ export function getUpgradeCost(
   switch (kind) {
     case "coinTier": {
       const next = machine.coinTier + 1;
-      return next < COIN_TIERS.length ? COIN_TIERS[next].upgradeCost : null;
+      return next >= 0 && next < COIN_TIERS.length
+        ? COIN_TIERS[next].upgradeCost
+        : null;
     }
     case "betCountLevel": {
       const next = machine.betCountLevel + 1;
-      return next < BET_COUNT_COSTS.length ? BET_COUNT_COSTS[next] : null;
+      return next >= 0 && next < BET_COUNT_COSTS.length
+        ? BET_COUNT_COSTS[next]
+        : null;
     }
     case "rouletteLevel": {
       const next = machine.rouletteLevel + 1;
-      return next < ROULETTE_SPECS.length
+      return next >= 0 && next < ROULETTE_SPECS.length
         ? (ROULETTE_SPECS[next].cost ?? null)
         : null;
     }
     case "autoLevel": {
       const next = machine.autoLevel + 1;
-      return next < AUTO_COSTS.length ? AUTO_COSTS[next] : null;
+      return next >= 0 && next < AUTO_COSTS.length ? AUTO_COSTS[next] : null;
     }
     case "comboLevel": {
       const next = machine.comboLevel + 1;
-      return next < COMBO_COSTS.length ? COMBO_COSTS[next] : null;
+      return next >= 0 && next < COMBO_COSTS.length ? COMBO_COSTS[next] : null;
     }
     case "sensorLevel": {
       const next = machine.sensorLevel + 1;
-      return next < SENSOR_COSTS.length ? SENSOR_COSTS[next] : null;
+      return next >= 0 && next < SENSOR_COSTS.length
+        ? SENSOR_COSTS[next]
+        : null;
     }
+    default:
+      return null;
   }
 }
 
@@ -525,7 +546,10 @@ export function playMachine(
   let payout = 0;
 
   if (outcome === "win") {
-    machine.winStreak += 1;
+    const safeWinStreak = Number.isFinite(machine.winStreak)
+      ? Math.max(0, Math.floor(machine.winStreak))
+      : 0;
+    machine.winStreak = safeWinStreak + 1;
     rouletteIndex = pickWeightedRouletteIndex(level, rng);
     rouletteWedgeValue = ROULETTE_WEDGES[rouletteIndex];
     rouletteBaseBoost = spec.baseBoost;
@@ -534,10 +558,16 @@ export function playMachine(
       rouletteBaseBoost,
     );
     const streakSteps = Math.min(machine.winStreak - 1, 10);
-    comboMultiplier = 1 + streakSteps * (machine.comboLevel * 0.05);
+    const safeComboLevel = Number.isFinite(machine.comboLevel)
+      ? Math.max(0, machine.comboLevel)
+      : 0;
+    const rawComboMultiplier = 1 + streakSteps * (safeComboLevel * 0.05);
+    const multScaled = Math.round(rouletteMultiplier * 100);
+    const comboScaled = Math.round(rawComboMultiplier * 100);
+    comboMultiplier = comboScaled / 100;
 
     payout = Math.floor(
-      bet * rouletteMultiplier * comboMultiplier * feverMultiplier + 1e-9,
+      (bet * multScaled * comboScaled * feverMultiplier) / 10_000,
     );
     state.cash += payout;
     state.yakuzaFunds = Math.max(0, state.yakuzaFunds - payout);
@@ -594,7 +624,9 @@ export function upgradeMachine(
   if (!machine) return false;
 
   const cost = getUpgradeCost(machine, kind);
-  if (cost === null || state.cash < cost) return false;
+  if (cost === null || !Number.isFinite(cost) || state.cash < cost) {
+    return false;
+  }
 
   state.cash -= cost;
   machine[kind] += 1;
@@ -749,10 +781,15 @@ export function purchaseNewMachine(
   return newMachine;
 }
 
+export interface TickGameOptions {
+  skipAutoMachineIds?: ReadonlySet<number>;
+}
+
 export function tickGame(
   state: GameState,
   deltaMs: number,
   rng: () => number = Math.random,
+  options?: TickGameOptions,
 ): {
   plays: PlayResult[];
   collections: CollectionEvent[];
@@ -761,7 +798,7 @@ export function tickGame(
   const plays: PlayResult[] = [];
   const collections: CollectionEvent[] = [];
   const luckyClaims: LuckyClaimResult[] = [];
-  const safeDelta = Math.max(0, deltaMs);
+  const safeDelta = Number.isFinite(deltaMs) ? Math.max(0, deltaMs) : 0;
 
   const cleared = isGameCleared(state);
   if (!cleared) {
@@ -854,6 +891,9 @@ export function tickGame(
       );
     }
 
+    if (cleared || isGameCleared(state)) continue;
+    if (options?.skipAutoMachineIds?.has(machine.id)) continue;
+
     const interval = AUTO_INTERVALS_MS[machine.autoLevel];
     if (interval === null || interval === undefined) continue;
 
@@ -862,6 +902,7 @@ export function tickGame(
     while (machine.autoCooldownMs <= 0 && guard < 5) {
       machine.autoCooldownMs += interval;
       guard += 1;
+      if (isGameCleared(state)) break;
       let autoHand: Hand | undefined = undefined;
       if (machine.autoSensorSync && machine.nextHint) {
         autoHand =
@@ -892,8 +933,9 @@ export function isGameCleared(state: GameState): boolean {
 }
 
 export function formatYen(amount: number): string {
-  const abs = Math.abs(Math.floor(amount));
-  const sign = amount < 0 ? "-" : "";
+  const safeAmount = Number.isFinite(amount) ? normalizeZero(amount) : 0;
+  const abs = Math.abs(Math.floor(safeAmount));
+  const sign = safeAmount < 0 ? "-" : "";
   if (abs >= 100_000_000) {
     const oku = Math.floor(abs / 100_000_000);
     const man = Math.floor((abs % 100_000_000) / 10_000);
@@ -912,7 +954,8 @@ export function formatYen(amount: number): string {
 }
 
 export function formatDuration(ms: number): string {
-  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const safeMs = Number.isFinite(ms) ? ms : 0;
+  const totalSec = Math.max(0, Math.floor(safeMs / 1000));
   const h = Math.floor(totalSec / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
   const s = totalSec % 60;
@@ -920,6 +963,36 @@ export function formatDuration(ms: number): string {
     return `${h}時間${String(m).padStart(2, "0")}分${String(s).padStart(2, "0")}秒`;
   }
   return `${String(m).padStart(2, "0")}分${String(s).padStart(2, "0")}秒`;
+}
+
+const OBSTACLE_PUSH_EPS = 0.001;
+
+function isInsidePaddedObstacleBox(
+  x: number,
+  z: number,
+  radius: number,
+  box: ObstacleBox,
+): boolean {
+  return (
+    x > box.minX - radius &&
+    x < box.maxX + radius &&
+    z > box.minZ - radius &&
+    z < box.maxZ + radius
+  );
+}
+
+function isOutsideAllPaddedObstacles(
+  x: number,
+  z: number,
+  radius: number,
+  obstacles: readonly ObstacleBox[],
+): boolean {
+  for (const box of obstacles) {
+    if (isInsidePaddedObstacleBox(x, z, radius, box)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function pushOutOfObstacleBox(
@@ -940,7 +1013,7 @@ function pushOutOfObstacleBox(
 
   if (distSq > 1e-9) {
     const dist = Math.sqrt(distSq);
-    const push = radius - dist + 0.001;
+    const push = radius - dist + OBSTACLE_PUSH_EPS;
     return {
       x: x + (dx / dist) * push,
       z: z + (dz / dist) * push,
@@ -954,10 +1027,10 @@ function pushOutOfObstacleBox(
   const penFront = box.maxZ - z;
   const minPen = Math.min(penLeft, penRight, penBack, penFront);
 
-  if (minPen === penLeft) return { x: box.minX - radius - 0.001, z };
-  if (minPen === penRight) return { x: box.maxX + radius + 0.001, z };
-  if (minPen === penBack) return { x, z: box.minZ - radius - 0.001 };
-  return { x, z: box.maxZ + radius + 0.001 };
+  if (minPen === penLeft) return { x: box.minX - radius - OBSTACLE_PUSH_EPS, z };
+  if (minPen === penRight) return { x: box.maxX + radius + OBSTACLE_PUSH_EPS, z };
+  if (minPen === penBack) return { x, z: box.minZ - radius - OBSTACLE_PUSH_EPS };
+  return { x, z: box.maxZ + radius + OBSTACLE_PUSH_EPS };
 }
 
 export function clampPlayerPose(
@@ -971,15 +1044,15 @@ export function clampPlayerPose(
   );
   let x =
     typeof pose?.x === "number" && Number.isFinite(pose.x)
-      ? pose.x
+      ? normalizeZero(pose.x)
       : DEFAULT_PLAYER_POSE.x;
   let z =
     typeof pose?.z === "number" && Number.isFinite(pose.z)
-      ? pose.z
+      ? normalizeZero(pose.z)
       : DEFAULT_PLAYER_POSE.z;
   const yaw =
     typeof pose?.yaw === "number" && Number.isFinite(pose.yaw)
-      ? pose.yaw
+      ? normalizeZero(pose.yaw)
       : DEFAULT_PLAYER_POSE.yaw;
   const pitch = clampNumber(
     typeof pose?.pitch === "number" && Number.isFinite(pose.pitch)
@@ -989,6 +1062,7 @@ export function clampPlayerPose(
     ROOM_WALK_BOUNDS.maxPitch,
   );
 
+  const radius = ROOM_WALK_BOUNDS.playerRadius;
   const obstacles: ObstacleBox[] = [
     ...PILLAR_OBSTACLE_BOXES,
     TERMINAL_OBSTACLE_BOX,
@@ -1000,16 +1074,12 @@ export function clampPlayerPose(
     })),
   ];
 
-  for (let pass = 0; pass < 2; pass++) {
+  // 1次パス：円-AABB押し出し
+  for (let pass = 0; pass < 3; pass++) {
     x = clampNumber(x, ROOM_WALK_BOUNDS.minX, ROOM_WALK_BOUNDS.maxX);
     z = clampNumber(z, ROOM_WALK_BOUNDS.minZ, ROOM_WALK_BOUNDS.maxZ);
     for (const box of obstacles) {
-      const resolved = pushOutOfObstacleBox(
-        x,
-        z,
-        ROOM_WALK_BOUNDS.playerRadius,
-        box,
-      );
+      const resolved = pushOutOfObstacleBox(x, z, radius, box);
       x = resolved.x;
       z = resolved.z;
     }
@@ -1017,11 +1087,67 @@ export function clampPlayerPose(
     z = clampNumber(z, ROOM_WALK_BOUNDS.minZ, ROOM_WALK_BOUNDS.maxZ);
   }
 
+  // 2次パス：狭いZ隙間（端末-6号機間、隣接筐体間など）での挟み込みや
+  // パディング済みAABB角部の重なりを通路X軸優先で反復解消
+  const maxResolveIters = obstacles.length * 2 + 4;
+  for (let iter = 0; iter < maxResolveIters; iter++) {
+    const overlapping = obstacles.find((box) =>
+      isInsidePaddedObstacleBox(x, z, radius, box),
+    );
+    if (!overlapping) break;
+
+    const leftX = overlapping.minX - radius - OBSTACLE_PUSH_EPS;
+    const rightX = overlapping.maxX + radius + OBSTACLE_PUSH_EPS;
+    const backZ = overlapping.minZ - radius - OBSTACLE_PUSH_EPS;
+    const frontZ = overlapping.maxZ + radius + OBSTACLE_PUSH_EPS;
+
+    const candidates: Array<{ cx: number; cz: number; isX: boolean }> = [];
+    if (leftX >= ROOM_WALK_BOUNDS.minX && leftX <= ROOM_WALK_BOUNDS.maxX) {
+      candidates.push({ cx: leftX, cz: z, isX: true });
+    }
+    if (rightX >= ROOM_WALK_BOUNDS.minX && rightX <= ROOM_WALK_BOUNDS.maxX) {
+      candidates.push({ cx: rightX, cz: z, isX: true });
+    }
+    if (backZ >= ROOM_WALK_BOUNDS.minZ && backZ <= ROOM_WALK_BOUNDS.maxZ) {
+      candidates.push({ cx: x, cz: backZ, isX: false });
+    }
+    if (frontZ >= ROOM_WALK_BOUNDS.minZ && frontZ <= ROOM_WALK_BOUNDS.maxZ) {
+      candidates.push({ cx: x, cz: frontZ, isX: false });
+    }
+
+    const clearAll = candidates.filter((c) =>
+      isOutsideAllPaddedObstacles(c.cx, c.cz, radius, obstacles),
+    );
+    const pool =
+      clearAll.length > 0 ? clearAll : candidates.filter((c) => c.isX);
+
+    if (pool.length > 0) {
+      pool.sort((a, b) => {
+        const distA = Math.hypot(a.cx - x, a.cz - z);
+        const distB = Math.hypot(b.cx - x, b.cz - z);
+        if (Math.abs(distA - distB) > 1e-6) return distA - distB;
+        return Math.abs(a.cx) - Math.abs(b.cx);
+      });
+      x = pool[0].cx;
+      z = pool[0].cz;
+    } else {
+      x = x >= 0 ? Math.max(0, x - 0.5) : Math.min(0, x + 0.5);
+    }
+
+    x = clampNumber(x, ROOM_WALK_BOUNDS.minX, ROOM_WALK_BOUNDS.maxX);
+    z = clampNumber(z, ROOM_WALK_BOUNDS.minZ, ROOM_WALK_BOUNDS.maxZ);
+  }
+
+  if (!isOutsideAllPaddedObstacles(x, z, radius, obstacles)) {
+    x = 0;
+    z = clampNumber(z, ROOM_WALK_BOUNDS.minZ, ROOM_WALK_BOUNDS.maxZ);
+  }
+
   return {
-    x,
+    x: normalizeZero(x),
     y: ROOM_WALK_BOUNDS.eyeHeight,
-    z,
-    yaw,
-    pitch,
+    z: normalizeZero(z),
+    yaw: normalizeZero(yaw),
+    pitch: normalizeZero(pitch),
   };
 }

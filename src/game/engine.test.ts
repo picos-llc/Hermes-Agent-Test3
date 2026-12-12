@@ -17,9 +17,11 @@ import {
   ROULETTE_SPECS,
   ROULETTE_WEDGES,
   TERMINAL_OBSTACLE_BOX,
+  TERMINAL_POSE,
 } from "./constants";
 import {
   claimLuckyEvent,
+  clampPlayerPose,
   collectFloorCoin,
   createInitialGameState,
   formatDuration,
@@ -43,7 +45,7 @@ import {
   upgradeMachine,
   upgradeRouletteSkip,
 } from "./engine";
-import type { GameState, Hand, UpgradeKind } from "./types";
+import type { GameState, Hand, ObstacleBox, UpgradeKind } from "./types";
 
 function makeRng(seedInit: number): () => number {
   let seed = seedInit >>> 0;
@@ -623,4 +625,224 @@ describe("Jankenman 3D Core Engine", () => {
       expect(retroAudio.resolveSoundUrl(key)).toMatch(/\/sounds\/.+\.mp3$/);
     }
   });
+
+  it("8. F-01: ゲームクリア後（debt=0 && yakuzaFunds=0）は autoLevel=8 でもオート連打が動かずクリア状態が永続する", () => {
+    const state = createInitialGameState(makeRng(10));
+    state.cash = 1_000_000;
+    state.debt = 0;
+    state.yakuzaFunds = 0;
+    state.machines[0].coinTier = 5; // 500円ベット
+    state.machines[0].autoLevel = 8;
+    state.machines[0].autoCooldownMs = 10;
+    // 必ず負け手（rock vs paper）になるよう nextCpuHand を設定
+    state.machines[0].nextCpuHand = "paper";
+
+    expect(isGameCleared(state)).toBe(true);
+
+    // rng=0 -> CPU/プレイヤーともに rock を選んで負ける状況でもオート連打は発火しない
+    const res = tickGame(state, 1000, () => 0);
+    expect(res.plays).toHaveLength(0);
+    expect(state.yakuzaFunds).toBe(0);
+    expect(isGameCleared(state)).toBe(true);
+
+    // 同一 tick 内で 1号機がクリアを達成しても、2号機が負けて yakuzaFunds を復活させない
+    const midClear = createInitialGameState(makeRng(11));
+    midClear.cash = 10_000_000;
+    midClear.debt = 0;
+    midClear.yakuzaFunds = 1;
+    purchaseNewMachine(midClear, makeRng(12));
+    midClear.machines[0].autoLevel = 8;
+    midClear.machines[0].autoCooldownMs = 10;
+    midClear.machines[0].autoSensorSync = true;
+    midClear.machines[0].sensorLevel = 4;
+    midClear.machines[0].nextCpuHand = "scissors";
+    midClear.machines[0].nextHint = {
+      mode: "predict",
+      hand: "scissors",
+      accuracyPercent: 100,
+    };
+    midClear.machines[1].coinTier = 5;
+    midClear.machines[1].autoLevel = 8;
+    midClear.machines[1].autoCooldownMs = 10;
+    midClear.machines[1].nextCpuHand = "paper";
+
+    const midRes = tickGame(midClear, 50, () => 0);
+    expect(midRes.plays).toHaveLength(1);
+    expect(midClear.yakuzaFunds).toBe(0);
+    expect(isGameCleared(midClear)).toBe(true);
+  });
+
+  it("9. F-02/F-03/F-05/Bridge#3: NaN防御・超高額ベット厳密整数配当(30,100,000円)・不正UpgradeKind・フォーマッタ異常値防御", () => {
+    // F-02: NaN / ±Infinity / -0 のクランプ
+    expect(getRouletteEffectiveEV(NaN)).toBe(getRouletteEffectiveEV(0));
+    expect(getRouletteEffectiveEV(-Infinity)).toBe(getRouletteEffectiveEV(0));
+    expect(getRouletteEffectiveEV(Infinity)).toBe(getRouletteEffectiveEV(10));
+    expect(pickWeightedRouletteIndex(NaN, () => 0)).toBe(0);
+    expect(pickWeightedRouletteIndex(Infinity, () => 0.9999)).toBe(11);
+
+    const nanLevelState = createInitialGameState(makeRng(21));
+    nanLevelState.cash = 1_000;
+    nanLevelState.machines[0].rouletteLevel = Number.NaN;
+    nanLevelState.machines[0].nextCpuHand = "scissors";
+    const nanPlay = playMachine(nanLevelState, 1, "rock", () => 0.5, false);
+    expect(nanPlay.result).not.toBeNull();
+    expect(nanPlay.result?.outcome).toBe("win");
+    expect(nanPlay.result?.rouletteBaseBoost).toBe(1.0);
+
+    // F-03: bet=50_000, lv=9 (baseBoost=2.15), wedge=50 (idx=0), comboLv=4, streakBefore=9, fever=2 -> 30,100,000円厳密一致
+    const highBetState = createInitialGameState(makeRng(22));
+    highBetState.cash = 100_000;
+    const hm = highBetState.machines[0];
+    hm.coinTier = 5; // 500円
+    hm.betCountLevel = 8; // 100枚 -> bet = 50,000円
+    hm.rouletteLevel = 9; // baseBoost = 2.15
+    hm.comboLevel = 4;
+    hm.winStreak = 9; // 勝利で streak=10 (9 steps -> 1 + 9*0.20 = 2.80)
+    hm.feverRemainingMs = 5_000; // feverMultiplier = 2
+    hm.nextCpuHand = "scissors";
+    expect(getMachineBet(hm)).toBe(50_000);
+
+    const highWin = playMachine(highBetState, 1, "rock", () => 0, false);
+    expect(highWin.result?.rouletteIndex).toBe(0);
+    expect(highWin.result?.rouletteWedgeValue).toBe(50);
+    expect(highWin.result?.rouletteMultiplier).toBe(107.5);
+    expect(highWin.result?.comboMultiplier).toBe(2.8);
+    expect(highWin.result?.feverMultiplier).toBe(2);
+    expect(highWin.result?.payout).toBe(30_100_000);
+
+    // F-05: tickGame NaN / ±Infinity デルタ耐性 & フォーマッタ耐性
+    const elapsedBefore = highBetState.elapsedMs;
+    const floorCdBefore = highBetState.floorCoinSpawnCooldownMs;
+    const luckyCdBefore = highBetState.luckySpawnCooldownMs;
+    tickGame(highBetState, Number.NaN, makeRng(23));
+    tickGame(highBetState, Number.POSITIVE_INFINITY, makeRng(24));
+    tickGame(highBetState, Number.NEGATIVE_INFINITY, makeRng(25));
+    expect(highBetState.elapsedMs).toBe(elapsedBefore);
+    expect(highBetState.floorCoinSpawnCooldownMs).toBe(floorCdBefore);
+    expect(highBetState.luckySpawnCooldownMs).toBe(luckyCdBefore);
+
+    expect(formatYen(Number.NaN)).toBe("0円");
+    expect(formatYen(Number.POSITIVE_INFINITY)).toBe("0円");
+    expect(formatYen(Number.NEGATIVE_INFINITY)).toBe("0円");
+    expect(formatYen(-0)).toBe("0円");
+    expect(formatDuration(Number.NaN)).toBe("00分00秒");
+    expect(formatDuration(Number.POSITIVE_INFINITY)).toBe("00分00秒");
+    expect(formatDuration(Number.NEGATIVE_INFINITY)).toBe("00分00秒");
+
+    // Bridge #3: 未知の UpgradeKind でも undefined / NaN 汚染を起こさない
+    const invalidKind = "nonExistentUpgrade" as UpgradeKind;
+    expect(getUpgradeCost(hm, invalidKind)).toBeNull();
+    const cashBeforeUpgrade = highBetState.cash;
+    expect(upgradeMachine(highBetState, 1, invalidKind)).toBe(false);
+    expect(highBetState.cash).toBe(cashBeforeUpgrade);
+  });
+
+  it("10. F-04: 全10台稼働時の端末付近・隣接筐体Z隙間・オフセンター座標でもパディングAABB外へ押し出し -0 を正規化する", () => {
+    const r = ROOM_WALK_BOUNDS.playerRadius;
+    const allObstacles: ObstacleBox[] = [
+      ...PILLAR_OBSTACLE_BOXES,
+      TERMINAL_OBSTACLE_BOX,
+      ...CABINET_SLOTS.map((slot) => ({
+        minX: slot.x - slot.halfX,
+        maxX: slot.x + slot.halfX,
+        minZ: slot.z - slot.halfZ,
+        maxZ: slot.z + slot.halfZ,
+      })),
+    ];
+
+    const assertClearPose = (pose: ReturnType<typeof clampPlayerPose>) => {
+      expect(Number.isFinite(pose.x)).toBe(true);
+      expect(Number.isFinite(pose.z)).toBe(true);
+      expect(Object.is(pose.x, -0)).toBe(false);
+      expect(Object.is(pose.z, -0)).toBe(false);
+      expect(Object.is(pose.yaw, -0)).toBe(false);
+      expect(Object.is(pose.pitch, -0)).toBe(false);
+      expect(pose.x).toBeGreaterThanOrEqual(ROOM_WALK_BOUNDS.minX);
+      expect(pose.x).toBeLessThanOrEqual(ROOM_WALK_BOUNDS.maxX);
+      expect(pose.z).toBeGreaterThanOrEqual(ROOM_WALK_BOUNDS.minZ);
+      expect(pose.z).toBeLessThanOrEqual(ROOM_WALK_BOUNDS.maxZ);
+
+      for (const box of allObstacles) {
+        const insidePadded =
+          pose.x > box.minX - r &&
+          pose.x < box.maxX + r &&
+          pose.z > box.minZ - r &&
+          pose.z < box.maxZ + r;
+        expect(insidePadded).toBe(false);
+      }
+    };
+
+    const probeCoords: Array<{ x: number; z: number; yaw?: number; pitch?: number }> = [
+      { x: TERMINAL_POSE.x, z: TERMINAL_POSE.z },
+      { x: 2.125, z: 2.775 }, // Terminal中心
+      { x: 2.35, z: 1.85 }, // Terminalと6号機の狭いZ隙間
+      { x: -2.35, z: 1.15 }, // 1号機オフセンター
+      { x: -2.35, z: 0.575 }, // 1号機と2号機のZ隙間
+      { x: 2.35, z: -0.675 }, // 7号機と8号機のZ隙間
+      { x: 1.25, z: 1.95 }, // Terminalパディング角部
+      { x: -0, z: -0, yaw: -0, pitch: -0 }, // -0 正規化
+    ];
+
+    for (const slot of CABINET_SLOTS) {
+      probeCoords.push({ x: slot.x, z: slot.z });
+      probeCoords.push({ x: slot.x, z: slot.z - 0.1 });
+      probeCoords.push({ x: slot.x, z: slot.z + 0.1 });
+    }
+    for (const pillar of PILLAR_OBSTACLE_BOXES) {
+      probeCoords.push({
+        x: (pillar.minX + pillar.maxX) / 2,
+        z: (pillar.minZ + pillar.maxZ) / 2,
+      });
+    }
+
+    for (const probe of probeCoords) {
+      assertClearPose(clampPlayerPose(probe, MAX_MACHINES));
+    }
+  });
+
+  it("11. F-06: audio.ts が NaN/Infinity 距離の非強制再生を拒否し、再生失敗時にスロットル時刻を汚さない", () => {
+    const playSpy = vi.fn().mockResolvedValue(undefined);
+    let shouldThrowAudio = false;
+
+    class FlakyAudio {
+      public src: string;
+      public preload = "none";
+      public volume = 1;
+      constructor(src: string) {
+        if (shouldThrowAudio) {
+          throw new Error("Audio init failed");
+        }
+        this.src = src;
+      }
+      cloneNode(): FlakyAudio {
+        const clone = new FlakyAudio(this.src);
+        clone.play = () => playSpy();
+        return clone;
+      }
+      play(): Promise<void> {
+        return playSpy();
+      }
+    }
+
+    vi.stubGlobal("Audio", FlakyAudio);
+    retroAudio.resetThrottleForTest();
+    retroAudio.muted = false;
+
+    // NaN / ±Infinity 距離の非強制再生は拒否
+    expect(retroAudio.play("win", { distanceMeters: Number.NaN })).toBe(false);
+    expect(retroAudio.play("win", { distanceMeters: Number.POSITIVE_INFINITY })).toBe(false);
+    expect(retroAudio.play("win", { distanceMeters: Number.NEGATIVE_INFINITY })).toBe(false);
+    expect(playSpy).not.toHaveBeenCalled();
+
+    // AudioもWebAudioも失敗した場合、lastPlayedAt が更新されず即時リトライも false を返し、復旧後の再生は成功する
+    shouldThrowAudio = true;
+    vi.stubGlobal("window", undefined);
+    expect(retroAudio.play("win", { force: true })).toBe(false);
+    expect(retroAudio.play("win", { force: true })).toBe(false);
+
+    shouldThrowAudio = false;
+    expect(retroAudio.play("win", { force: true })).toBe(true);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+  });
 });
+
