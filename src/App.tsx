@@ -1,18 +1,61 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { RotateCcw, Volume2, VolumeX } from "lucide-react";
-import type { Mesh } from "three";
+import * as THREE from "three";
 import { retroAudio } from "./game/audio";
+import {
+  CABINET_BUTTON_LOCAL_OFFSETS,
+  CABINET_SLOTS,
+} from "./game/constants";
 import {
   formatDuration,
   formatYen,
   getCurrentCollectionRule,
 } from "./game/engine";
+import type { Hand } from "./game/types";
+import { CasinoRoom } from "./scene/components/CasinoRoom";
+import { FloorCoins3D } from "./scene/components/FloorCoins3D";
+import { FPSController } from "./scene/components/FPSController";
+import { GoldenMedal3D } from "./scene/components/GoldenMedal3D";
+import { WallTerminalPC } from "./scene/components/WallTerminalPC";
+import { YakuzaBossMonitor } from "./scene/components/YakuzaBossMonitor";
 import {
   cleanupStoreTimers,
   gameAnimationBus,
+  type TargetedEntity,
   useGameStore,
 } from "./state/useGameStore";
+
+const HANDS_ORDER: readonly Hand[] = ["rock", "scissors", "paper"];
+
+const HAND_LABELS: Record<Hand, string> = {
+  rock: "グー",
+  scissors: "チョキ",
+  paper: "パー",
+};
+
+function createStandboxChassisGeometry(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.28, 0);
+  shape.lineTo(0.22, 0);
+  shape.lineTo(0.22, 0.815);
+  shape.lineTo(0.3, 0.815);
+  shape.lineTo(0.3, 0.85);
+  shape.lineTo(0.14, 0.85);
+  shape.lineTo(0.14, 1.48);
+  shape.lineTo(-0.28, 1.48);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    steps: 1,
+    depth: 0.54,
+    bevelEnabled: false,
+  });
+  geo.translate(0, 0, -0.27);
+  geo.rotateY(-Math.PI / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
 
 function CanvasMetricsReporter() {
   const gl = useThree((state) => state.gl);
@@ -54,75 +97,194 @@ function CanvasMetricsReporter() {
   return null;
 }
 
-function PlaceholderCasinoScene() {
-  const markerRef = useRef<Mesh>(null);
+interface StandboxGeometries {
+  chassis: THREE.ExtrudeGeometry;
+  faceplate: THREE.BoxGeometry;
+  button: THREE.CylinderGeometry;
+}
 
-  useFrame((_, rawDelta) => {
-    const dt = Math.min(rawDelta, 0.05);
-    if (markerRef.current) {
-      markerRef.current.rotation.y += dt * 1.1;
+function M2CabinetStandboxes() {
+  const machines = useGameStore((s) => s.game.machines);
+  const targetedEntity = useGameStore((s) => s.targetedEntity);
+  const spinningMachineIds = useGameStore((s) => s.spinningMachineIds);
+
+  const [geometries, setGeometries] = useState<StandboxGeometries | null>(null);
+  const buttonMeshesRef = useRef<Record<string, THREE.Mesh | null>>({});
+
+  useEffect(() => {
+    const bundle: StandboxGeometries = {
+      chassis: createStandboxChassisGeometry(),
+      faceplate: new THREE.BoxGeometry(0.38, 0.42, 0.02),
+      button: new THREE.CylinderGeometry(0.034, 0.038, 0.028, 16),
+    };
+    setGeometries(bundle);
+    return () => {
+      bundle.chassis.dispose();
+      bundle.faceplate.dispose();
+      bundle.button.dispose();
+    };
+  }, []);
+
+  useFrame(() => {
+    const now = performance.now();
+    const state = useGameStore.getState();
+    for (const machine of state.game.machines) {
+      const press = gameAnimationBus.buttonPresses[machine.id];
+      const isActivePress = Boolean(press && now - press.triggeredAtMs < 180);
+      for (const hand of HANDS_ORDER) {
+        const mesh = buttonMeshesRef.current[`${machine.id}:${hand}`];
+        if (!mesh) continue;
+        const baseY = CABINET_BUTTON_LOCAL_OFFSETS[hand].ly;
+        mesh.position.y =
+          isActivePress && press?.hand === hand ? baseY - 0.012 : baseY;
+      }
     }
   });
 
+  if (!geometries) return null;
+
+  return (
+    <group name="m2-cabinet-standboxes">
+      {machines.map((machine) => {
+        const slot = CABINET_SLOTS[machine.id - 1];
+        if (!slot) return null;
+
+        const isSpinning = Boolean(spinningMachineIds[machine.id]);
+        const isFever = machine.feverRemainingMs > 0;
+        const faceplateColor = isFever
+          ? "#451a03"
+          : isSpinning
+            ? "#083344"
+            : "#111827";
+        const faceplateEmissive = isFever
+          ? "#f59e0b"
+          : isSpinning
+            ? "#06b6d4"
+            : "#1e293b";
+
+        return (
+          <group
+            key={machine.id}
+            name={`cabinet-standbox-${machine.id}`}
+            position={[slot.x, slot.y, slot.z]}
+            rotation={[0, slot.rotY, 0]}
+          >
+            {/* クリームホワイト実機サイズ分離筐体（下部台座＋制御デッキ＋上部ヘッド） */}
+            <mesh
+              geometry={geometries.chassis}
+              castShadow
+              receiveShadow
+              ref={(el) => {
+                if (!el) return;
+                el.layers.enable(1);
+                el.userData.cabinetId = machine.id;
+              }}
+            >
+              <meshStandardMaterial
+                color="#ebe5d5"
+                roughness={0.55}
+                metalness={0.14}
+              />
+            </mesh>
+
+            {/* 正面スモーク状態パネル */}
+            <mesh
+              geometry={geometries.faceplate}
+              position={[0, 1.16, 0.15]}
+              ref={(el) => {
+                if (!el) return;
+                el.layers.enable(1);
+                el.userData.cabinetId = machine.id;
+              }}
+            >
+              <meshStandardMaterial
+                color={faceplateColor}
+                emissive={faceplateEmissive}
+                emissiveIntensity={isFever ? 0.75 : isSpinning ? 0.65 : 0.2}
+                roughness={0.25}
+                metalness={0.35}
+              />
+            </mesh>
+
+            {/* 黄色3連押しボタン（CABINET_BUTTON_LOCAL_OFFSETS 厳密一致） */}
+            {HANDS_ORDER.map((hand) => {
+              const offset = CABINET_BUTTON_LOCAL_OFFSETS[hand];
+              const isTargeted =
+                targetedEntity?.kind === "button" &&
+                targetedEntity.machineId === machine.id &&
+                targetedEntity.hand === hand;
+
+              return (
+                <mesh
+                  key={hand}
+                  geometry={geometries.button}
+                  position={[offset.lx, offset.ly, offset.lz]}
+                  ref={(el) => {
+                    buttonMeshesRef.current[`${machine.id}:${hand}`] = el;
+                    if (!el) return;
+                    el.layers.enable(1);
+                    el.userData.cabinetId = machine.id;
+                    el.userData.interactTarget = {
+                      kind: "button",
+                      machineId: machine.id,
+                      hand,
+                    };
+                  }}
+                >
+                  <meshStandardMaterial
+                    color={isTargeted ? "#fef08a" : "#facc15"}
+                    emissive={isTargeted ? "#eab308" : "#854d0e"}
+                    emissiveIntensity={isTargeted ? 0.9 : 0.25}
+                    roughness={0.3}
+                    metalness={0.15}
+                  />
+                </mesh>
+              );
+            })}
+          </group>
+        );
+      })}
+    </group>
+  );
+}
+
+function CasinoWorldScene() {
+  const machineCount = useGameStore((s) => s.game.machines.length);
+
   return (
     <>
-      <color attach="background" args={["#0b0910"]} />
-      <fogExp2 attach="fog" args={["#0b0910", 0.055]} />
-      <ambientLight intensity={0.45} />
-      <hemisphereLight args={["#ffddb0", "#111522", 0.35]} />
-      <directionalLight
-        position={[4, 7, 5]}
-        intensity={2.2}
-        castShadow
-        shadow-mapSize={[1024, 1024]}
-        shadow-normalBias={0.02}
-        shadow-bias={-0.0001}
-        shadow-camera-near={0.5}
-        shadow-camera-far={30}
-        shadow-camera-left={-10}
-        shadow-camera-right={10}
-        shadow-camera-top={10}
-        shadow-camera-bottom={-10}
-      />
-
-      {/* カジノ床面（M2で本格コンクリート質感に置換） */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[16, 12]} />
-        <meshStandardMaterial color="#1a1f2b" roughness={0.85} metalness={0.1} />
-      </mesh>
-
-      {/* 1号機スロット仮筐体（M3で実機準拠3Dメッシュへ置換） */}
-      <mesh
-        position={[-2.35, 0.74, 1.2]}
-        rotation={[0, Math.PI / 2, 0]}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry args={[0.54, 1.48, 0.58]} />
-        <meshStandardMaterial color="#eae5d6" roughness={0.55} metalness={0.15} />
-      </mesh>
-
-      {/* 黄金メダル仮オーブ */}
-      <mesh ref={markerRef} position={[0, 1.25, 0]} castShadow>
-        <octahedronGeometry args={[0.35, 0]} />
-        <meshStandardMaterial
-          color="#facc15"
-          emissive="#854d0e"
-          emissiveIntensity={0.6}
-          roughness={0.3}
-          metalness={0.75}
-        />
-      </mesh>
-
+      <CasinoRoom activeMachineCount={machineCount} />
+      <YakuzaBossMonitor />
+      <WallTerminalPC />
+      <FloorCoins3D />
+      <GoldenMedal3D />
+      <M2CabinetStandboxes />
+      <FPSController />
       <CanvasMetricsReporter />
     </>
   );
+}
+
+function formatCrosshairPrompt(target: TargetedEntity): string | null {
+  if (!target) return null;
+  switch (target.kind) {
+    case "button":
+      return `[クリック / 1-3] ${target.machineId}号機 ${HAND_LABELS[target.hand]}`;
+    case "terminal":
+      return "[E / クリック] 魔改造・増設端末を開く";
+    case "floor_coin":
+      return `[E / クリック] 床の小銭を拾う (+${formatYen(target.value)})`;
+    case "golden_medal":
+      return "[E / クリック] 黄金の闇金メダル獲得！";
+  }
 }
 
 export default function App() {
   const game = useGameStore((s) => s.game);
   const uiMode = useGameStore((s) => s.uiMode);
   const activeModal = useGameStore((s) => s.activeModal);
+  const targetedEntity = useGameStore((s) => s.targetedEntity);
+  const isPointerLocked = useGameStore((s) => s.isPointerLocked);
   const toast = useGameStore((s) => s.toast);
   const floatingPopups = useGameStore((s) => s.floatingPopups);
   const collectionAlertActive = useGameStore((s) => s.collectionAlertActive);
@@ -180,6 +342,8 @@ export default function App() {
     floatingPopups.length > 0
       ? floatingPopups[floatingPopups.length - 1]
       : null;
+  const crosshairPrompt =
+    uiMode === "playing" ? formatCrosshairPrompt(targetedEntity) : null;
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-slate-950 text-slate-100">
@@ -198,7 +362,7 @@ export default function App() {
           metrics.contextLost = gl.getContext().isContextLost();
         }}
       >
-        <PlaceholderCasinoScene />
+        <CasinoWorldScene />
       </Canvas>
 
       {/* 取り立て赤フラッシュビネット */}
@@ -268,9 +432,20 @@ export default function App() {
           </div>
         </header>
 
-        {/* 中央クロスヘア & 結果ポップアップ */}
+        {/* 中央クロスヘア & 対象プロンプト & 結果ポップアップ */}
         <div className="relative flex flex-1 items-center justify-center">
-          <div className="h-1.5 w-1.5 rounded-full bg-amber-300/90 shadow-[0_0_6px_rgba(251,191,36,0.9)]" />
+          <div
+            className={`rounded-full transition-transform ${
+              crosshairPrompt
+                ? "h-2.5 w-2.5 scale-110 bg-emerald-300 shadow-[0_0_8px_rgba(52,211,153,0.95)]"
+                : "h-1.5 w-1.5 bg-amber-300/90 shadow-[0_0_6px_rgba(251,191,36,0.9)]"
+            }`}
+          />
+          {crosshairPrompt && (
+            <div className="absolute left-1/2 top-1/2 translate-y-4 -translate-x-1/2 whitespace-nowrap rounded border border-emerald-500/60 bg-slate-950/90 px-3 py-1 font-mono text-xs font-bold text-emerald-300 shadow-lg">
+              {crosshairPrompt}
+            </div>
+          )}
           {latestPopup && (
             <div
               key={latestPopup.id}
@@ -281,20 +456,29 @@ export default function App() {
           )}
         </div>
 
-        {/* 下部ステータスピル & トースト */}
-        <footer className="flex items-end justify-between gap-4">
-          <div className="rounded border border-slate-800/90 bg-slate-950/80 px-3 py-1.5 font-mono text-xs text-slate-300">
-            <span>mode={uiMode}</span>
-            <span className="mx-2 text-slate-600">|</span>
-            <span>筐体: {game.machines.length}/10</span>
-            <span className="mx-2 text-slate-600">|</span>
-            <span>床コイン: {game.floorCoins.length}</span>
-            {collectionRule && (
-              <>
-                <span className="mx-2 text-slate-600">|</span>
-                <span>取立ライン: {formatYen(collectionRule.threshold)}</span>
-              </>
+        {/* 下部ステータスピル & 操作ヒント & トースト */}
+        <footer className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-col gap-1.5">
+            {uiMode === "playing" && (
+              <div className="rounded border border-slate-800/80 bg-slate-950/75 px-3 py-1 font-mono text-[11px] text-slate-300">
+                {isPointerLocked
+                  ? "FPS視点ロック中 [ESCで解除] | WASD移動 / Shiftダッシュ / 1-3・E・クリック操作"
+                  : "画面クリックでFPS視点 / 矢印キー・ドラッグでも回転可 | WASD移動"}
+              </div>
             )}
+            <div className="rounded border border-slate-800/90 bg-slate-950/80 px-3 py-1.5 font-mono text-xs text-slate-300">
+              <span>mode={uiMode}</span>
+              <span className="mx-2 text-slate-600">|</span>
+              <span>筐体: {game.machines.length}/10</span>
+              <span className="mx-2 text-slate-600">|</span>
+              <span>床コイン: {game.floorCoins.length}</span>
+              {collectionRule && (
+                <>
+                  <span className="mx-2 text-slate-600">|</span>
+                  <span>取立ライン: {formatYen(collectionRule.threshold)}</span>
+                </>
+              )}
+            </div>
           </div>
 
           {toast && (

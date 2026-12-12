@@ -380,6 +380,7 @@ export interface GameStoreState {
   toast: ToastMessage | null;
   floatingPopups: FloatingPopup[];
   collectionAlertActive: boolean;
+  runEpoch: number;
 
   tick: (deltaMs: number) => void;
   playMachineAction: (machineId: number, hand: Hand) => ActionOutcome;
@@ -647,6 +648,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     toast: null,
     floatingPopups: [],
     collectionAlertActive: false,
+    runEpoch: 0,
 
     showToast: (title, detail, tone = "info") => {
       nextToastSeq += 1;
@@ -682,7 +684,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const magnetCollected: FloorCoin[] = [];
       const magnetCollections: CollectionEvent[] = [];
 
-      if (!isGameCleared(draft)) {
+      if (get().uiMode === "playing" && !isGameCleared(draft)) {
         const px = gameAnimationBus.livePlayerPose.x;
         const pz = gameAnimationBus.livePlayerPose.z;
         const nearbyIds: number[] = [];
@@ -1119,7 +1121,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         unlockPointerSafely();
       }
 
-      set({
+      set((state) => ({
         game: fresh,
         uiMode: openStory ? "modal" : "playing",
         activeModal: openStory ? "story" : "none",
@@ -1128,7 +1130,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         toast: null,
         floatingPopups: [],
         collectionAlertActive: false,
-      });
+        runEpoch: state.runEpoch + 1,
+      }));
     },
 
     saveNow: () => {
