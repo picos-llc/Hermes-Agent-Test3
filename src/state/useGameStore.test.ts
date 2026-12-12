@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { retroAudio } from "../game/audio";
+import { FLOOR_COIN_MAGNET_RADIUS } from "../game/constants";
 import { isGameCleared } from "../game/engine";
+import { STORAGE_KEY_3D } from "../game/storage";
 import type { Hand, UpgradeKind } from "../game/types";
 import {
   cleanupStoreTimers,
@@ -217,5 +219,78 @@ describe("Jankenman 3D Store & Bridge Hardening", () => {
     expect(lossOutcome.result?.outcome).toBe("lose");
     expect(useGameStore.getState().game.yakuzaFunds).toBe(0);
     expect(isGameCleared(useGameStore.getState().game)).toBe(true);
+  });
+
+  it("5. T1-F01-1: uiMode が modal / terminal の間は tick() が至近距離の床小銭をマグネット回収せず、playing 復帰後に回収する", () => {
+    useGameStore.getState().resetGame({ preserveMuted: false, openStory: true });
+    expect(useGameStore.getState().uiMode).toBe("modal");
+    expect(useGameStore.getState().activeModal).toBe("story");
+
+    const pose = gameAnimationBus.livePlayerPose;
+    const setup = cloneGameState(useGameStore.getState().game);
+    setup.cash = 10;
+    setup.totalPickedUpYen = 0;
+    setup.floorCoins = [
+      {
+        id: 901,
+        kind: "pile_5",
+        value: 5,
+        x: pose.x + 0.35,
+        z: pose.z - 0.35,
+        yaw: 0,
+        spawnedAtMs: 0,
+      },
+    ];
+    expect(Math.hypot(0.35, -0.35)).toBeLessThan(FLOOR_COIN_MAGNET_RADIUS);
+    useGameStore.setState({ game: setup });
+
+    // Story modal 表示中は複数回 tick() しても回収されない
+    useGameStore.getState().tick(100);
+    useGameStore.getState().tick(100);
+    useGameStore.getState().tick(100);
+
+    const duringStory = useGameStore.getState();
+    expect(duringStory.uiMode).toBe("modal");
+    expect(duringStory.game.cash).toBe(10);
+    expect(duringStory.game.totalPickedUpYen).toBe(0);
+    expect(duringStory.game.floorCoins.some((c) => c.id === 901)).toBe(true);
+
+    // terminal モード中もマグネット回収されない
+    useGameStore.getState().dismissModal();
+    expect(useGameStore.getState().uiMode).toBe("playing");
+    useGameStore.getState().openTerminal();
+    expect(useGameStore.getState().uiMode).toBe("terminal");
+
+    useGameStore.getState().tick(100);
+    expect(useGameStore.getState().game.cash).toBe(10);
+    expect(useGameStore.getState().game.totalPickedUpYen).toBe(0);
+    expect(useGameStore.getState().game.floorCoins.some((c) => c.id === 901)).toBe(true);
+
+    // playing に戻ると次の tick() で即マグネット回収される
+    useGameStore.getState().closeTerminal();
+    expect(useGameStore.getState().uiMode).toBe("playing");
+
+    useGameStore.getState().tick(100);
+    const afterPlayingTick = useGameStore.getState();
+    expect(afterPlayingTick.game.cash).toBe(15);
+    expect(afterPlayingTick.game.totalPickedUpYen).toBe(5);
+    expect(afterPlayingTick.game.floorCoins.some((c) => c.id === 901)).toBe(false);
+  });
+
+  it("6. runEpoch increments strictly by +1 on resetGame and is never persisted to localStorage", () => {
+    const epochBefore = useGameStore.getState().runEpoch;
+    expect(Number.isInteger(epochBefore)).toBe(true);
+
+    useGameStore.getState().resetGame({ preserveMuted: true, openStory: false });
+    expect(useGameStore.getState().runEpoch).toBe(epochBefore + 1);
+
+    useGameStore.getState().resetGame({ preserveMuted: false, openStory: true });
+    expect(useGameStore.getState().runEpoch).toBe(epochBefore + 2);
+
+    useGameStore.getState().saveNow();
+    const rawSaved = localStorage.getItem(STORAGE_KEY_3D);
+    expect(rawSaved).not.toBeNull();
+    const parsed = JSON.parse(rawSaved ?? "{}") as Record<string, unknown>;
+    expect("runEpoch" in parsed).toBe(false);
   });
 });
