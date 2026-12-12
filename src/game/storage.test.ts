@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { retroAudio } from "./audio";
 import {
+  AUTO_INTERVALS_MS,
   CABINET_SLOTS,
   MAX_FLOOR_COINS,
   PILLAR_OBSTACLE_BOXES,
@@ -375,6 +376,50 @@ describe("Jankenman 3D Storage Persistence", () => {
         expect(insidePadded).toBe(false);
       }
     }
+  });
+
+  it("7. N-01/N-02: 重複1e20床コインIDで無限ループせず安全整数IDを割り当て、autoLevel>0の欠損autoCooldownMsを既定間隔で復元する", () => {
+    const duplicateHugeCoins = [
+      { id: 1e20, kind: "yen_1", value: 1, x: 0, z: 0, yaw: 0, spawnedAtMs: 0 },
+      { id: 1e20, kind: "pile_5", value: 5, x: 0.5, z: 0.5, yaw: 0, spawnedAtMs: 0 },
+      { id: Number.MAX_SAFE_INTEGER, kind: "pile_10", value: 10, x: -0.5, z: 0.5, yaw: 0, spawnedAtMs: 0 },
+      { id: 1e20, kind: "yen_1", value: 1, x: 1.0, z: -0.5, yaw: 0, spawnedAtMs: 0 },
+      { id: -0, kind: "yen_1", value: 1, x: -1.0, z: -0.5, yaw: 0, spawnedAtMs: 0 },
+    ];
+
+    localStorage.setItem(
+      STORAGE_KEY_3D,
+      JSON.stringify({
+        cash: 1000,
+        debt: 1000,
+        yakuzaFunds: 1000,
+        machines: [
+          { id: 1, autoLevel: 4 },
+          { id: 2, autoLevel: 6, autoCooldownMs: null },
+          { id: 3, autoLevel: 0 },
+          { id: 4, autoLevel: 2, autoCooldownMs: -0 },
+        ],
+        floorCoins: duplicateHugeCoins,
+      }),
+    );
+
+    const loaded = loadGameState();
+    expect(loaded.floorCoins).toHaveLength(5);
+    const ids = loaded.floorCoins.map((c) => c.id);
+    expect(new Set(ids).size).toBe(5);
+    for (const id of ids) {
+      expect(Number.isSafeInteger(id)).toBe(true);
+      expect(id).toBeGreaterThanOrEqual(1);
+      expect(id).toBeLessThanOrEqual(Number.MAX_SAFE_INTEGER);
+      expect(Object.is(id, -0)).toBe(false);
+    }
+
+    expect(loaded.machines[0].autoCooldownMs).toBe(AUTO_INTERVALS_MS[4]);
+    expect(loaded.machines[1].autoCooldownMs).toBe(AUTO_INTERVALS_MS[6]);
+    expect(loaded.machines[2].autoCooldownMs).toBe(0);
+    expect(Object.is(loaded.machines[2].autoCooldownMs, -0)).toBe(false);
+    expect(loaded.machines[3].autoCooldownMs).toBe(0);
+    expect(Object.is(loaded.machines[3].autoCooldownMs, -0)).toBe(false);
   });
 });
 

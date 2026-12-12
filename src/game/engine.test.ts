@@ -844,5 +844,94 @@ describe("Jankenman 3D Core Engine", () => {
     expect(retroAudio.play("win", { force: true })).toBe(true);
     expect(playSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("12. N-02/N-03/N-04 & 手動不正Hand防御: zero-cooldown NaN/0デルタ不発・非有限クールダウン回復・クリア後手動敗北の永続維持・プロトタイプキー防御", () => {
+    // N-02 (part 1): zero-cooldown state must not fire on NaN / -Infinity / -100 / 0 / -0 delta
+    const zeroCdState = createInitialGameState(makeRng(201));
+    zeroCdState.cash = 10_000;
+    zeroCdState.floorCoins = [];
+    zeroCdState.floorCoinSpawnCooldownMs = 0;
+    zeroCdState.luckyEvent = null;
+    zeroCdState.luckySpawnCooldownMs = 0;
+    zeroCdState.machines[0].autoLevel = 8;
+    zeroCdState.machines[0].autoCooldownMs = 0;
+
+    for (const badDelta of [
+      Number.NaN,
+      Number.NEGATIVE_INFINITY,
+      Number.POSITIVE_INFINITY,
+      -100,
+      0,
+      -0,
+    ]) {
+      const res = tickGame(zeroCdState, badDelta, () => 0);
+      expect(res.plays).toHaveLength(0);
+      expect(res.collections).toHaveLength(0);
+      expect(res.luckyClaims).toHaveLength(0);
+      expect(zeroCdState.floorCoins).toHaveLength(0);
+      expect(zeroCdState.luckyEvent).toBeNull();
+      expect(zeroCdState.machines[0].totalPlays).toBe(0);
+      expect(zeroCdState.elapsedMs).toBe(0);
+    }
+
+    // N-02 (part 2): non-finite cooldowns sanitize cleanly when safeDelta > 0
+    const nanCdState = createInitialGameState(makeRng(202));
+    nanCdState.cash = 10_000;
+    nanCdState.floorCoinSpawnCooldownMs = Number.NaN;
+    nanCdState.luckySpawnCooldownMs = Number.NaN;
+    nanCdState.machines[0].autoLevel = 1;
+    nanCdState.machines[0].autoCooldownMs = Number.NaN;
+    nanCdState.machines[0].feverRemainingMs = Number.NaN;
+    tickGame(nanCdState, 100, makeRng(203));
+    expect(Number.isFinite(nanCdState.floorCoinSpawnCooldownMs)).toBe(true);
+    expect(Number.isFinite(nanCdState.luckySpawnCooldownMs)).toBe(true);
+    expect(Number.isFinite(nanCdState.machines[0].autoCooldownMs)).toBe(true);
+    expect(nanCdState.machines[0].feverRemainingMs).toBe(0);
+
+    // N-03: post-clear manual play loss keeps yakuzaFunds === 0 and isGameCleared === true
+    const clearedState = createInitialGameState(makeRng(204));
+    clearedState.cash = 50_000;
+    clearedState.debt = 0;
+    clearedState.yakuzaFunds = 0;
+    clearedState.elapsedMs = 1_800_000;
+    clearedState.machines[0].coinTier = 5; // bet = 500
+    clearedState.machines[0].autoLevel = 8;
+    clearedState.machines[0].autoCooldownMs = 10;
+    clearedState.machines[0].nextCpuHand = "paper";
+
+    expect(isGameCleared(clearedState)).toBe(true);
+    const postClearLoss = playMachine(clearedState, 1, "rock", makeRng(205), false);
+    expect(postClearLoss.result?.outcome).toBe("lose");
+    expect(clearedState.yakuzaFunds).toBe(0);
+    expect(isGameCleared(clearedState)).toBe(true);
+
+    const postLossTick = tickGame(clearedState, 1000, () => 0);
+    expect(postLossTick.plays).toHaveLength(0);
+    expect(clearedState.elapsedMs).toBe(1_800_000);
+    expect(isGameCleared(clearedState)).toBe(true);
+
+    // Runtime invalid hand check in playMachine
+    const cashBeforeBadHand = clearedState.cash;
+    const playsBeforeBadHand = clearedState.machines[0].totalPlays;
+    const badHandRes = playMachine(
+      clearedState,
+      1,
+      "spock" as unknown as Hand,
+      makeRng(206),
+      false,
+    );
+    expect(badHandRes).toEqual({ result: null, collection: null });
+    expect(clearedState.cash).toBe(cashBeforeBadHand);
+    expect(clearedState.machines[0].totalPlays).toBe(playsBeforeBadHand);
+
+    // N-04: Object.prototype keys in retroAudio.play without Audio must return false without throwing
+    vi.stubGlobal("Audio", undefined);
+    retroAudio.resetThrottleForTest();
+    retroAudio.muted = false;
+    expect(retroAudio.play("toString" as unknown as "win")).toBe(false);
+    expect(retroAudio.play("constructor" as unknown as "win")).toBe(false);
+    expect(retroAudio.play("__proto__" as unknown as "win")).toBe(false);
+    expect(retroAudio.play("valueOf" as unknown as "win")).toBe(false);
+  });
 });
 

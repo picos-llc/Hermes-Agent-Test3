@@ -2,6 +2,7 @@ import { retroAudio } from "./audio";
 import {
   ALL_FEVER_DURATION_MS,
   AUTO_COSTS,
+  AUTO_INTERVALS_MS,
   BET_COUNT_COSTS,
   COIN_TIERS,
   COMBO_COSTS,
@@ -181,6 +182,9 @@ function sanitizeMachine(raw: Partial<MachineState>, index: number): MachineStat
           }
         : buildSensorHint(nextCpuHand, sensorLevel);
 
+  const defaultAutoCooldownMs =
+    autoLevel > 0 ? (AUTO_INTERVALS_MS[autoLevel] ?? 0) : 0;
+
   return {
     id,
     name: typeof raw.name === "string" && raw.name.trim() ? raw.name : `${id}号機`,
@@ -200,7 +204,12 @@ function sanitizeMachine(raw: Partial<MachineState>, index: number): MachineStat
       ALL_FEVER_DURATION_MS,
       0,
     ),
-    autoCooldownMs: clampFinite(raw.autoCooldownMs, 0, 60_000, 0),
+    autoCooldownMs: clampFinite(
+      raw.autoCooldownMs,
+      0,
+      60_000,
+      defaultAutoCooldownMs,
+    ),
     nextCpuHand,
     nextHint,
     totalEarned: clampFinite(raw.totalEarned, 0, Number.MAX_SAFE_INTEGER, 0),
@@ -234,9 +243,15 @@ function sanitizeFloorCoins(raw: unknown): FloorCoin[] {
       continue;
     }
 
-    let coinId = Math.max(1, Math.floor(candidate.id));
-    while (usedIds.has(coinId)) {
-      coinId += 1;
+    const maxCoinId = Number.MAX_SAFE_INTEGER - MAX_FLOOR_COINS;
+    let coinId = clampInt(candidate.id, 1, maxCoinId, 1);
+    let guard = 0;
+    while (usedIds.has(coinId) && guard < MAX_FLOOR_COINS) {
+      coinId = coinId >= Number.MAX_SAFE_INTEGER ? 1 : coinId + 1;
+      guard += 1;
+    }
+    if (usedIds.has(coinId)) {
+      continue;
     }
     usedIds.add(coinId);
 

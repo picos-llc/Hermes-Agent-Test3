@@ -58,6 +58,10 @@ import type {
 
 const HANDS: readonly Hand[] = ["rock", "scissors", "paper"];
 
+export function isValidHand(hand: unknown): hand is Hand {
+  return hand === "rock" || hand === "scissors" || hand === "paper";
+}
+
 const ZONE_AREAS = FLOOR_COIN_SPAWN_ZONES.map(
   (z) => (z.maxX - z.minX) * (z.maxZ - z.minZ),
 );
@@ -454,10 +458,19 @@ export function spawnFloorCoin(
     (maxId, coin) => Math.max(maxId, coin.id),
     0,
   );
-  const nextId = Math.max(
+  let nextId = Math.max(
     maxExistingId + 1,
     state.floorCoins.length + Math.max(0, Math.floor(state.totalPickedUpYen)) + 1,
   );
+  if (
+    !Number.isSafeInteger(nextId) ||
+    state.floorCoins.some((c) => c.id === nextId)
+  ) {
+    nextId = 1;
+    while (state.floorCoins.some((c) => c.id === nextId)) {
+      nextId += 1;
+    }
+  }
 
   const coin: FloorCoin = {
     id: nextId,
@@ -503,6 +516,10 @@ export function playMachine(
   rng: () => number = Math.random,
   isAuto: boolean = playerHand === undefined,
 ): { result: PlayResult | null; collection: CollectionEvent | null } {
+  if (playerHand !== undefined && !isValidHand(playerHand)) {
+    return { result: null, collection: null };
+  }
+
   const machine = state.machines.find((m) => m.id === machineId);
   if (!machine) return { result: null, collection: null };
 
@@ -511,6 +528,7 @@ export function playMachine(
     return { result: null, collection: null };
   }
 
+  const alreadyCleared = isGameCleared(state);
   state.cash -= bet;
   machine.totalPlays += 1;
 
@@ -574,7 +592,10 @@ export function playMachine(
     machine.totalEarned += payout;
 
     if (machine.comboLevel > 0 && !isFever) {
-      machine.feverGauge = Math.min(100, machine.feverGauge + 20);
+      const safeGauge = Number.isFinite(machine.feverGauge)
+        ? Math.max(0, machine.feverGauge)
+        : 0;
+      machine.feverGauge = Math.min(100, safeGauge + 20);
       if (machine.feverGauge >= 100) {
         machine.feverGauge = 0;
         machine.feverRemainingMs = FEVER_DURATION_MS;
@@ -585,7 +606,9 @@ export function playMachine(
     state.cash += bet;
   } else {
     machine.winStreak = 0;
-    state.yakuzaFunds += bet;
+    if (!alreadyCleared) {
+      state.yakuzaFunds += bet;
+    }
   }
 
   const result: PlayResult = {
@@ -799,10 +822,16 @@ export function tickGame(
   const collections: CollectionEvent[] = [];
   const luckyClaims: LuckyClaimResult[] = [];
   const safeDelta = Number.isFinite(deltaMs) ? Math.max(0, deltaMs) : 0;
+  if (safeDelta <= 0) {
+    return { plays, collections, luckyClaims };
+  }
 
   const cleared = isGameCleared(state);
   if (!cleared) {
-    state.elapsedMs += safeDelta;
+    const safeElapsed = Number.isFinite(state.elapsedMs)
+      ? Math.max(0, state.elapsedMs)
+      : 0;
+    state.elapsedMs = normalizeZero(safeElapsed + safeDelta);
 
     // 床小銭スポーン & 文無し緊急救済ドロップ
     const isBroke = state.cash < getMinPlayableBet(state);
@@ -816,15 +845,23 @@ export function tickGame(
       ? EMERGENCY_FLOOR_COIN_INTERVAL_MS
       : FLOOR_COIN_SPAWN_INTERVAL_MS;
 
+    if (!Number.isFinite(state.floorCoinSpawnCooldownMs)) {
+      state.floorCoinSpawnCooldownMs = spawnInterval;
+    }
+
     if (isBroke) {
-      state.floorCoinSpawnCooldownMs = Math.min(
-        state.floorCoinSpawnCooldownMs,
-        EMERGENCY_FLOOR_COIN_INTERVAL_MS,
+      state.floorCoinSpawnCooldownMs = normalizeZero(
+        Math.min(
+          state.floorCoinSpawnCooldownMs,
+          EMERGENCY_FLOOR_COIN_INTERVAL_MS,
+        ),
       );
     }
 
     if (state.floorCoins.length < MAX_FLOOR_COINS) {
-      state.floorCoinSpawnCooldownMs -= safeDelta;
+      state.floorCoinSpawnCooldownMs = normalizeZero(
+        state.floorCoinSpawnCooldownMs - safeDelta,
+      );
       let floorGuard = 0;
       while (
         state.floorCoinSpawnCooldownMs <= 0 &&
@@ -837,27 +874,40 @@ export function tickGame(
       }
       if (state.floorCoinSpawnCooldownMs < 0) {
         state.floorCoinSpawnCooldownMs = spawnInterval;
+      } else {
+        state.floorCoinSpawnCooldownMs = normalizeZero(
+          state.floorCoinSpawnCooldownMs,
+        );
       }
     } else {
-      state.floorCoinSpawnCooldownMs = Math.min(
-        state.floorCoinSpawnCooldownMs,
-        spawnInterval,
+      state.floorCoinSpawnCooldownMs = normalizeZero(
+        Math.min(state.floorCoinSpawnCooldownMs, spawnInterval),
       );
     }
   }
 
   // ラッキーイベント（空中ゴールデンメダル & 900ms 天井レーザーロックオン）
   if (state.luckyEvent) {
-    state.luckyEvent.orbitAngle =
-      (state.luckyEvent.orbitAngle +
-        state.luckyEvent.orbitSpeed * (safeDelta / 1000)) %
-      (Math.PI * 2);
+    const safeOrbitAngle = Number.isFinite(state.luckyEvent.orbitAngle)
+      ? state.luckyEvent.orbitAngle
+      : 0;
+    const safeOrbitSpeed = Number.isFinite(state.luckyEvent.orbitSpeed)
+      ? state.luckyEvent.orbitSpeed
+      : 1.0;
+    state.luckyEvent.orbitAngle = normalizeZero(
+      (safeOrbitAngle + safeOrbitSpeed * (safeDelta / 1000)) % (Math.PI * 2),
+    );
 
     if (state.luckyAutoCatchLevel >= 1) {
-      if (state.luckyEvent.autoCatchRemainingMs === null) {
+      if (
+        state.luckyEvent.autoCatchRemainingMs === null ||
+        !Number.isFinite(state.luckyEvent.autoCatchRemainingMs)
+      ) {
         state.luckyEvent.autoCatchRemainingMs = LUCKY_AUTO_CATCH_DELAY_MS;
       }
-      state.luckyEvent.autoCatchRemainingMs -= safeDelta;
+      state.luckyEvent.autoCatchRemainingMs = normalizeZero(
+        state.luckyEvent.autoCatchRemainingMs - safeDelta,
+      );
       // ロックオン中は期限切れにしない
       if (state.luckyEvent.autoCatchRemainingMs <= 0) {
         const claim = claimLuckyEvent(state, true, rng);
@@ -867,13 +917,23 @@ export function tickGame(
         }
       }
     } else {
-      state.luckyEvent.remainingMs -= safeDelta;
+      if (!Number.isFinite(state.luckyEvent.remainingMs)) {
+        state.luckyEvent.remainingMs = LUCKY_EVENT_DURATION_MS;
+      }
+      state.luckyEvent.remainingMs = normalizeZero(
+        state.luckyEvent.remainingMs - safeDelta,
+      );
       if (state.luckyEvent.remainingMs <= 0) {
         state.luckyEvent = null;
       }
     }
   } else if (!cleared) {
-    state.luckySpawnCooldownMs -= safeDelta;
+    if (!Number.isFinite(state.luckySpawnCooldownMs)) {
+      state.luckySpawnCooldownMs = LUCKY_INITIAL_SPAWN_MS;
+    }
+    state.luckySpawnCooldownMs = normalizeZero(
+      state.luckySpawnCooldownMs - safeDelta,
+    );
     if (state.luckySpawnCooldownMs <= 0) {
       spawnLuckyEvent(state, rng);
       state.luckySpawnCooldownMs =
@@ -884,11 +944,14 @@ export function tickGame(
 
   // 各筐体のFEVER時間とオート連打進行
   for (const machine of state.machines) {
-    if (machine.feverRemainingMs > 0) {
-      machine.feverRemainingMs = Math.max(
-        0,
-        machine.feverRemainingMs - safeDelta,
+    if (!Number.isFinite(machine.feverRemainingMs)) {
+      machine.feverRemainingMs = 0;
+    } else if (machine.feverRemainingMs > 0) {
+      machine.feverRemainingMs = normalizeZero(
+        Math.max(0, machine.feverRemainingMs - safeDelta),
       );
+    } else {
+      machine.feverRemainingMs = 0;
     }
 
     if (cleared || isGameCleared(state)) continue;
@@ -897,7 +960,10 @@ export function tickGame(
     const interval = AUTO_INTERVALS_MS[machine.autoLevel];
     if (interval === null || interval === undefined) continue;
 
-    machine.autoCooldownMs -= safeDelta;
+    if (!Number.isFinite(machine.autoCooldownMs)) {
+      machine.autoCooldownMs = interval;
+    }
+    machine.autoCooldownMs = normalizeZero(machine.autoCooldownMs - safeDelta);
     let guard = 0;
     while (machine.autoCooldownMs <= 0 && guard < 5) {
       machine.autoCooldownMs += interval;
@@ -922,6 +988,8 @@ export function tickGame(
     }
     if (machine.autoCooldownMs < 0) {
       machine.autoCooldownMs = interval;
+    } else {
+      machine.autoCooldownMs = normalizeZero(machine.autoCooldownMs);
     }
   }
 

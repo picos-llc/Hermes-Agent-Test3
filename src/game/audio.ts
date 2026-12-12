@@ -133,6 +133,9 @@ class GameAudio {
   public resolveSoundUrl(key: AudioKey): string {
     const base = this.getBaseUrl();
     const prefix = base.endsWith("/") ? base : `${base}/`;
+    if (typeof key !== "string" || !Object.hasOwn(SOUND_SPECS, key)) {
+      return `${prefix}sounds/${String(key)}.mp3`;
+    }
     return `${prefix}${SOUND_SPECS[key].file}`;
   }
 
@@ -185,9 +188,11 @@ class GameAudio {
 
   public play(key: AudioKey, options?: AudioPlayOptions): boolean {
     if (this.muted) return false;
+    if (typeof key !== "string" || !Object.hasOwn(SOUND_SPECS, key)) {
+      return false;
+    }
 
     const spec = SOUND_SPECS[key];
-    if (!spec) return false;
 
     const force = options?.force ?? false;
     const distance = options?.distanceMeters;

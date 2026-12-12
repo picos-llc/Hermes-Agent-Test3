@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { retroAudio } from "../game/audio";
-import type { UpgradeKind } from "../game/types";
+import { isGameCleared } from "../game/engine";
+import type { Hand, UpgradeKind } from "../game/types";
 import {
   cleanupStoreTimers,
   cloneGameState,
@@ -152,5 +153,69 @@ describe("Jankenman 3D Store & Bridge Hardening", () => {
 
     useGameStore.getState().closeTerminal();
     expect(useGameStore.getState().uiMode).toBe("playing");
+  });
+
+  it("4. Bridge Hand検証 & N-02/N-03 Store回帰: playCabinet 不正手拒否・zero-cooldown NaN/0 tick無動作・クリア後手動敗北の永続維持", () => {
+    const bridge = window.__JANKEN_3D__;
+    expect(bridge).toBeDefined();
+    if (!bridge) return;
+
+    const initialCash = useGameStore.getState().game.cash;
+    const initialYakuza = useGameStore.getState().game.yakuzaFunds;
+    const initialPlays = useGameStore.getState().game.machines[0].totalPlays;
+
+    expect(bridge.playCabinet(1, "spock" as unknown as Hand)).toEqual({
+      ok: false,
+      reason: "invalid_hand",
+    });
+    expect(
+      useGameStore.getState().playMachineAction(1, "lizard" as unknown as Hand),
+    ).toEqual({
+      ok: false,
+      reason: "invalid_hand",
+    });
+    expect(useGameStore.getState().game.cash).toBe(initialCash);
+    expect(useGameStore.getState().game.yakuzaFunds).toBe(initialYakuza);
+    expect(useGameStore.getState().game.machines[0].totalPlays).toBe(initialPlays);
+
+    // Zero-cooldown store tick with NaN / -100 / 0 must be a complete no-op
+    const zeroSetup = cloneGameState(useGameStore.getState().game);
+    zeroSetup.cash = 5_000;
+    zeroSetup.floorCoins = [];
+    zeroSetup.floorCoinSpawnCooldownMs = 0;
+    zeroSetup.luckyEvent = null;
+    zeroSetup.luckySpawnCooldownMs = 0;
+    zeroSetup.machines[0].autoLevel = 8;
+    zeroSetup.machines[0].autoCooldownMs = 0;
+    useGameStore.setState({ game: zeroSetup });
+
+    useGameStore.getState().tick(Number.NaN);
+    useGameStore.getState().tick(-100);
+    useGameStore.getState().tick(0);
+
+    const afterZeroTicks = useGameStore.getState().game;
+    expect(afterZeroTicks.floorCoins).toHaveLength(0);
+    expect(afterZeroTicks.luckyEvent).toBeNull();
+    expect(afterZeroTicks.machines[0].totalPlays).toBe(0);
+    expect(afterZeroTicks.elapsedMs).toBe(0);
+
+    // Post-clear manual play loss via bridge keeps isGameCleared === true
+    const clearedSetup = cloneGameState(useGameStore.getState().game);
+    clearedSetup.cash = 5_000;
+    clearedSetup.debt = 0;
+    clearedSetup.yakuzaFunds = 0;
+    clearedSetup.endingSeen = true;
+    clearedSetup.machines[0].nextCpuHand = "paper";
+    useGameStore.setState({
+      game: clearedSetup,
+      uiMode: "playing",
+      activeModal: "none",
+    });
+
+    const lossOutcome = bridge.playCabinet(1, "rock");
+    expect(lossOutcome.ok).toBe(true);
+    expect(lossOutcome.result?.outcome).toBe("lose");
+    expect(useGameStore.getState().game.yakuzaFunds).toBe(0);
+    expect(isGameCleared(useGameStore.getState().game)).toBe(true);
   });
 });

@@ -14,6 +14,7 @@ import {
   formatYen,
   getLuckyMedalPosition,
   isGameCleared,
+  isValidHand,
   playMachine,
   purchaseNewMachine,
   tickGame,
@@ -672,6 +673,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const safeDelta = Number.isFinite(deltaMs)
         ? Math.max(0, Math.min(deltaMs, 1000))
         : 0;
+      if (safeDelta <= 0) {
+        return;
+      }
       const draft = cloneGameState(get().game);
       draft.playerPose = { ...gameAnimationBus.livePlayerPose };
 
@@ -778,6 +782,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     playMachineAction: (machineId, hand) => {
+      if (!isValidHand(hand)) {
+        return { ok: false, reason: "invalid_hand" };
+      }
+
       const currentState = get();
       if (currentState.spinningMachineIds[machineId]) {
         return { ok: false, reason: "spinning" };
