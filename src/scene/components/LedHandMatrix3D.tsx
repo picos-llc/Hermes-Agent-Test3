@@ -33,8 +33,8 @@ export const LED_PATTERNS: Record<Hand | "idle", readonly string[]> = {
   ],
   scissors: [
     ".....................",
-    ".....##......##......",
-    "....#..#....#..#.....",
+    "......##.....##......",
+    ".....#..#...#..#.....",
     "....#..#....#..#.....",
     ".....#..#..#..#......",
     ".....#..#..#..#......",
@@ -55,20 +55,20 @@ export const LED_PATTERNS: Record<Hand | "idle", readonly string[]> = {
     ".....................",
   ],
   paper: [
+    ".....................",
     ".........##..........",
     ".....##.#..#.##......",
     "....#..##..##..#.....",
-    "....#..#....#..#.##..",
-    "....#..#....#..##..#.",
-    "....#..#....#..#...#.",
-    "....#..#....#..#...#.",
-    ".##.#..#....#..#...#.",
-    "#..##..............#.",
-    "#...#..............#.",
-    ".#................#..",
+    "....#..#....#..#.#...",
+    "....#..#....#..##.#..",
+    "....#..#....#..#..#..",
+    ".##.#..#....#..#..#..",
+    ".#.##.............#..",
+    ".#..#.............#..",
     "..#...............#..",
     "...#.............#...",
     "....#............#...",
+    "....#...........#....",
     ".....#..........#....",
     ".....#.........#.....",
     "......#.......#......",
@@ -178,22 +178,26 @@ export function LedHandMatrix3D({
   rotation,
   name = "led-hand-matrix",
 }: LedHandMatrix3DProps) {
+  const safeRadius =
+    Number.isFinite(displayRadius) && displayRadius > 0
+      ? displayRadius
+      : DEFAULT_LED_DISPLAY_RADIUS;
   const bulbsRef = useRef<THREE.InstancedMesh>(null);
   const lastSigRef = useRef<string>("");
   const lastRadiusRef = useRef<number>(-1);
 
   const coords = useMemo(
-    () => buildLedBulbCoords(displayRadius),
-    [displayRadius],
+    () => buildLedBulbCoords(safeRadius),
+    [safeRadius],
   );
-  const bulbRadius = displayRadius * 0.036;
+  const bulbRadius = safeRadius * 0.036;
 
   useLayoutEffect(() => {
     const mesh = bulbsRef.current;
     if (!mesh) return;
 
-    if (lastRadiusRef.current !== displayRadius) {
-      lastRadiusRef.current = displayRadius;
+    if (lastRadiusRef.current !== safeRadius) {
+      lastRadiusRef.current = safeRadius;
       lastSigRef.current = "";
       for (let i = 0; i < coords.length; i++) {
         const c = coords[i];
@@ -232,7 +236,7 @@ export function LedHandMatrix3D({
         mesh.instanceColor.needsUpdate = true;
       }
     }
-  }, [coords, displayRadius, hand, mode]);
+  }, [coords, safeRadius, hand, mode]);
 
   useLayoutEffect(() => {
     return () => {
@@ -249,7 +253,7 @@ export function LedHandMatrix3D({
           castShadow={false}
           receiveShadow={false}
         >
-          <circleGeometry args={[displayRadius * 1.04, 24]} />
+          <circleGeometry args={[safeRadius * 1.04, 24]} />
           <meshBasicMaterial color="#050609" />
         </mesh>
       )}
@@ -272,7 +276,7 @@ export function LedHandMatrix3D({
           castShadow={false}
           receiveShadow={false}
         >
-          <circleGeometry args={[displayRadius * 1.05, 24]} />
+          <circleGeometry args={[safeRadius * 1.05, 24]} />
           <meshStandardMaterial
             color="#07090e"
             roughness={0.14}
@@ -308,6 +312,14 @@ export function LedHandMatrixBank3D({
   showLens = true,
   capacity = LED_BANK_CAPACITY,
 }: LedHandMatrixBank3DProps) {
+  const safeCap = Number.isFinite(capacity)
+    ? Math.max(1, Math.min(LED_BANK_CAPACITY, Math.floor(capacity)))
+    : LED_BANK_CAPACITY;
+  const safeRadius =
+    Number.isFinite(displayRadius) && displayRadius > 0
+      ? displayRadius
+      : DEFAULT_LED_DISPLAY_RADIUS;
+
   const bulbsRef = useRef<THREE.InstancedMesh>(null);
   const lensRef = useRef<THREE.InstancedMesh>(null);
   const backingRef = useRef<THREE.InstancedMesh>(null);
@@ -316,19 +328,19 @@ export function LedHandMatrixBank3D({
   const lastMatrixHashRef = useRef<string>("");
 
   const coords = useMemo(
-    () => buildLedBulbCoords(displayRadius),
-    [displayRadius],
+    () => buildLedBulbCoords(safeRadius),
+    [safeRadius],
   );
-  const maxBulbs = capacity * coords.length;
-  const bulbRadius = displayRadius * 0.036;
+  const maxBulbs = safeCap * coords.length;
+  const bulbRadius = safeRadius * 0.036;
 
   useLayoutEffect(() => {
     const bulbs = bulbsRef.current;
     if (!bulbs) return;
 
     // Initialize full capacity on mount so USE_INSTANCING_COLOR compiles immediately
-    if (lastSigsRef.current.length !== capacity) {
-      lastSigsRef.current = Array.from({ length: capacity }, () => "");
+    if (lastSigsRef.current.length !== safeCap) {
+      lastSigsRef.current = Array.from({ length: safeCap }, () => "");
       lastMatrixHashRef.current = "";
       SCRATCH_OBJ.position.set(0, -100, 0);
       SCRATCH_OBJ.rotation.set(Math.PI / 2, 0, 0);
@@ -344,10 +356,10 @@ export function LedHandMatrixBank3D({
       }
     }
 
-    const activeCount = Math.min(anchors.length, capacity);
+    const activeCount = Math.min(anchors.length, safeCap);
 
     // Update instance transforms only when cabinet slot transforms or count change
-    let matrixHash = `${activeCount}|${displayRadius}`;
+    let matrixHash = `${activeCount}|${safeRadius}`;
     for (let c = 0; c < activeCount; c++) {
       const m = anchors[c].worldMatrix.elements;
       matrixHash += `|${m[0].toFixed(3)},${m[2].toFixed(3)},${m[5].toFixed(3)},${m[10].toFixed(3)},${m[12].toFixed(3)},${m[13].toFixed(3)},${m[14].toFixed(3)}`;
@@ -406,7 +418,7 @@ export function LedHandMatrixBank3D({
       }
     }
 
-    for (let c = activeCount; c < capacity; c++) {
+    for (let c = activeCount; c < safeCap; c++) {
       lastSigsRef.current[c] = "";
     }
 
@@ -434,7 +446,7 @@ export function LedHandMatrixBank3D({
     if (colorsDirty && bulbs.instanceColor) {
       bulbs.instanceColor.needsUpdate = true;
     }
-  }, [anchors, capacity, coords, displayRadius]);
+  }, [anchors, safeCap, coords, safeRadius, maxBulbs]);
 
   useLayoutEffect(() => {
     return () => {
@@ -448,12 +460,12 @@ export function LedHandMatrixBank3D({
       {showBacking && (
         <instancedMesh
           ref={backingRef}
-          args={[undefined, undefined, capacity]}
+          args={[undefined, undefined, safeCap]}
           castShadow={false}
           receiveShadow={false}
           frustumCulled={false}
         >
-          <circleGeometry args={[displayRadius * 1.04, 24]} />
+          <circleGeometry args={[safeRadius * 1.04, 24]} />
           <meshBasicMaterial color="#050609" />
         </instancedMesh>
       )}
@@ -474,12 +486,12 @@ export function LedHandMatrixBank3D({
       {showLens && (
         <instancedMesh
           ref={lensRef}
-          args={[undefined, undefined, capacity]}
+          args={[undefined, undefined, safeCap]}
           castShadow={false}
           receiveShadow={false}
           frustumCulled={false}
         >
-          <circleGeometry args={[displayRadius * 1.05, 24]} />
+          <circleGeometry args={[safeRadius * 1.05, 24]} />
           <meshStandardMaterial
             color="#07090e"
             roughness={0.14}

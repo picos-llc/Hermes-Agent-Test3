@@ -137,7 +137,9 @@ export function CoinBurstPool3D({
   maxCoins = COIN_BURST_POOL_SIZE,
   slotOverrides,
 }: CoinBurstPool3DProps) {
-  const capacity = Math.max(1, Math.floor(maxCoins));
+  const capacity = Number.isFinite(maxCoins)
+    ? Math.max(1, Math.floor(maxCoins))
+    : COIN_BURST_POOL_SIZE;
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const particlesRef = useRef<BurstParticle[]>([]);
   const activeCountRef = useRef(0);
@@ -293,11 +295,20 @@ export function CoinBurstPool3D({
       p.age += dt;
       if (p.age >= p.lifetime) {
         const lastIdx = activeCount - 1;
-        if (i !== lastIdx) {
-          copyParticle(p, pool[lastIdx]);
-        }
         activeCount -= 1;
         colorsDirty = true;
+        if (i !== lastIdx) {
+          copyParticle(p, pool[lastIdx]);
+          // pool[lastIdx] already aged & stepped in this backward pass; refresh slot i immediately
+          const swappedRem = p.lifetime - p.age;
+          const swappedFade =
+            swappedRem < 0.25 ? Math.max(0.01, swappedRem / 0.25) : 1;
+          SCRATCH_OBJ.position.set(p.x, p.y, p.z);
+          SCRATCH_OBJ.rotation.set(p.rx, p.ry, p.rz);
+          SCRATCH_OBJ.scale.setScalar(p.scale * swappedFade);
+          SCRATCH_OBJ.updateMatrix();
+          mesh.setMatrixAt(i, SCRATCH_OBJ.matrix);
+        }
         continue;
       }
 

@@ -47,17 +47,17 @@ export interface ModBoundingBox {
 }
 
 export const CABINET_MOD_SPECS: readonly ModBoundingBox[] = [
-  { id: "coinTier", min: [-0.165, 0.50, 0.220], max: [-0.055, 0.64, 0.238] },
-  { id: "betCountLevel", min: [0.270, 0.245, 0.025], max: [0.340, 0.675, 0.095] },
-  { id: "rouletteLevel", min: [-0.160, 0.96, -0.040], max: [0.160, 1.28, 0.140] },
-  { id: "autoLevel", min: [-0.065, 0.858, 0.228], max: [0.270, 0.975, 0.302] },
-  { id: "sensorPcb", min: [-0.295, 0.97, -0.220], max: [-0.270, 1.15, -0.030] },
-  { id: "sensorRadar", min: [-0.205, 1.480, -0.260], max: [-0.095, 1.655, -0.150] },
-  { id: "sensorLcd", min: [-0.235, 1.458, -0.130], max: [-0.045, 1.552, -0.100] },
-  { id: "autoSensorSync", min: [-0.292, 0.885, -0.268], max: [0.292, 1.505, 0.268] },
-  { id: "rouletteSkip", min: [0.270, 0.990, -0.220], max: [0.324, 1.170, -0.060] },
-  { id: "comboStrobe", min: [0.122, 1.480, -0.243], max: [0.198, 1.615, -0.167] },
-  { id: "comboGauge", min: [-0.222, 1.060, 0.020], max: [-0.194, 1.180, 0.090] },
+  { id: "coinTier", min: [-0.164, 0.501, 0.22], max: [-0.056, 0.639, 0.2377] },
+  { id: "betCountLevel", min: [0.268, 0.247, 0.023], max: [0.342, 0.673, 0.097] },
+  { id: "rouletteLevel", min: [-0.221, 0.9422, -0.0562], max: [0.221, 1.3388, 0.1606] },
+  { id: "autoLevel", min: [-0.0555, 0.853, 0.222], max: [0.268, 0.963, 0.308] },
+  { id: "sensorPcb", min: [-0.297, 0.97, -0.22], max: [-0.271, 1.15, -0.03] },
+  { id: "sensorRadar", min: [-0.2117, 1.48, -0.2667], max: [-0.0883, 1.6617, -0.1433] },
+  { id: "sensorLcd", min: [-0.235, 1.4571, -0.178], max: [-0.045, 1.5529, -0.0987] },
+  { id: "autoSensorSync", min: [-0.2985, 0.8824, -0.2647], max: [0.3007, 1.5057, 0.2637] },
+  { id: "rouletteSkip", min: [0.27, 0.9925, -0.2175], max: [0.32, 1.1675, -0.062] },
+  { id: "comboStrobe", min: [0.122, 1.48, -0.243], max: [0.198, 1.582, -0.167] },
+  { id: "comboGauge", min: [-0.22, 1.0683, 0.0315], max: [-0.196, 1.1728, 0.0917] },
 ] as const;
 
 export function getActiveModBoundingBoxes(
@@ -175,20 +175,24 @@ function createRadarDishGeometry(): THREE.LatheGeometry {
   return geo;
 }
 
-function createFiberConduitGeometry(): THREE.TubeGeometry {
+export function createFiberConduitGeometry(): THREE.TubeGeometry {
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.282, 1.12, -0.125),
-    new THREE.Vector3(-0.282, 1.44, -0.235),
-    new THREE.Vector3(-0.245, 1.494, -0.256),
-    new THREE.Vector3(0.0, 1.494, -0.256),
-    new THREE.Vector3(0.245, 1.494, -0.256),
-    new THREE.Vector3(0.28, 1.32, -0.09),
-    new THREE.Vector3(0.28, 1.15, 0.01),
-    new THREE.Vector3(0.28, 0.96, 0.11),
-    new THREE.Vector3(0.275, 0.892, 0.2),
-    new THREE.Vector3(0.252, 0.89, 0.255),
+    new THREE.Vector3(-0.285, 1.12, -0.125),
+    new THREE.Vector3(-0.288, 1.445, -0.235),
+    new THREE.Vector3(-0.286, 1.494, -0.252),
+    new THREE.Vector3(-0.23, 1.496, -0.256),
+    new THREE.Vector3(0.0, 1.496, -0.256),
+    new THREE.Vector3(0.23, 1.496, -0.256),
+    new THREE.Vector3(0.288, 1.494, -0.254),
+    new THREE.Vector3(0.292, 1.445, -0.244),
+    new THREE.Vector3(0.292, 1.24, -0.24),
+    new THREE.Vector3(0.292, 0.96, -0.228),
+    new THREE.Vector3(0.288, 0.9, -0.05),
+    new THREE.Vector3(0.284, 0.892, 0.14),
+    new THREE.Vector3(0.272, 0.89, 0.245),
+    new THREE.Vector3(0.258, 0.89, 0.258),
   ]);
-  return new THREE.TubeGeometry(curve, 24, 0.008, 6, false);
+  return new THREE.TubeGeometry(curve, 32, 0.008, 6, false);
 }
 
 function createHintLcdAtlasGeometry(capacity: number): THREE.BufferGeometry {
@@ -238,15 +242,16 @@ const SCRATCH_NORM_MAT = new THREE.Matrix3();
 function updateHintLcdGeometry(
   geo: THREE.BufferGeometry,
   machines: readonly MachineState[],
-  capacity: number,
+  safeCap: number,
   slotOverrides?: Partial<Record<number, SlotTransform>>,
 ): void {
   const posAttr = geo.attributes.position as THREE.BufferAttribute;
   const normAttr = geo.attributes.normal as THREE.BufferAttribute;
   const lcdObj = SCRATCH_FACE_OBJ;
+  const activeLimit = Math.min(machines.length, safeCap, HINT_LCD_MAX_SLOTS);
 
-  for (let i = 0; i < capacity; i++) {
-    const machine = machines[i];
+  for (let i = 0; i < HINT_LCD_MAX_SLOTS; i++) {
+    const machine = i < activeLimit ? machines[i] : undefined;
     const slot = machine
       ? slotOverrides?.[machine.id] ?? CABINET_SLOTS[machine.id - 1]
       : undefined;
@@ -300,6 +305,7 @@ interface AutoAnimSlot {
   ledUnlitIdx: number;
   autoSensorSync: boolean;
   currentArmX: number;
+  lastDipOffset: number;
 }
 
 interface RadarAnimSlot {
@@ -344,7 +350,9 @@ export function CabinetModsBank3D({
   slotOverrides,
   capacity = MOD_BANK_CAPACITY,
 }: CabinetModsBank3DProps) {
-  const safeCap = Math.max(1, Math.min(HINT_LCD_MAX_SLOTS, Math.floor(capacity)));
+  const safeCap = Number.isFinite(capacity)
+    ? Math.max(1, Math.min(HINT_LCD_MAX_SLOTS, Math.floor(capacity)))
+    : MOD_BANK_CAPACITY;
   const [resources, setResources] = useState<ModBankResources | null>(null);
 
   const metalBoxRef = useRef<THREE.InstancedMesh>(null);
@@ -380,7 +388,7 @@ export function CabinetModsBank3D({
     const res: ModBankResources = {
       radarDishGeo: createRadarDishGeometry(),
       fiberTubeGeo: createFiberConduitGeometry(),
-      hintLcdGeo: createHintLcdAtlasGeometry(safeCap),
+      hintLcdGeo: createHintLcdAtlasGeometry(HINT_LCD_MAX_SLOTS),
       hintLcdMaterial,
       hintAtlas,
       feverHaloTex: texBundle.feverHaloTexture,
@@ -396,12 +404,12 @@ export function CabinetModsBank3D({
       res.hintAtlas.dispose();
       releaseCabinetTextures();
     };
-  }, [safeCap]);
+  }, []);
 
   useLayoutEffect(() => {
     if (!resources) return;
 
-    resources.hintAtlas.updateMachines(machines);
+    resources.hintAtlas.updateMachines(machines, safeCap);
     updateHintLcdGeometry(resources.hintLcdGeo, machines, safeCap, slotOverrides);
 
     // Ensure all InstancedMesh color attributes are initialized synchronously before frame 1
@@ -531,7 +539,8 @@ export function CabinetModsBank3D({
       COLOR_SCRATCH.set(tierColorHex);
       pushBox(SCRATCH_CAB_MATRIX, -0.11, 0.57, 0.228, 0.108, 0.138, 0.016, COLOR_SCRATCH);
       if (machine.coinTier >= 4) {
-        pushBox(SCRATCH_CAB_MATRIX, -0.11, 0.59, 0.237, 0.022, 0.052, 0.006, COLOR_GOLD);
+        // Gold slit frame below selector dial (y_dial >= 0.596) and clear of slot bezel (z <= 0.2377)
+        pushBox(SCRATCH_CAB_MATRIX, -0.11, 0.562, 0.2369, 0.026, 0.048, 0.0016, COLOR_GOLD);
       }
 
       // Mod 2: betCountLevel (1..8) right-side acrylic coin hopper at (+0.305, 0.46, +0.06)
@@ -637,6 +646,7 @@ export function CabinetModsBank3D({
           (item) => item.machineId === machine.id,
         );
         const startX = prevAnim ? prevAnim.currentArmX : 0.215;
+        const startDip = prevAnim ? prevAnim.lastDipOffset : 0;
 
         const carriageBoxIdx = pushBox(
           SCRATCH_CAB_MATRIX,
@@ -651,7 +661,7 @@ export function CabinetModsBank3D({
         const plungerBoxIdx = pushBox(
           SCRATCH_CAB_MATRIX,
           startX,
-          0.922,
+          0.922 + startDip,
           0.265,
           0.014,
           0.048,
@@ -667,6 +677,7 @@ export function CabinetModsBank3D({
           ledUnlitIdx,
           autoSensorSync: machine.autoSensorSync,
           currentArmX: startX,
+          lastDipOffset: startDip,
         });
       }
 
@@ -714,8 +725,8 @@ export function CabinetModsBank3D({
           radarCount += 1;
         }
 
-        // 5c Brow Hint LCD bracket + housing (-0.14, 1.505, -0.115)
-        pushBox(SCRATCH_CAB_MATRIX, -0.14, 1.488, -0.155, 0.04, 0.022, 0.075, COLOR_DARK_STEEL);
+        // 5c Brow Hint LCD bracket + housing (-0.14, 1.505, -0.115) — bracket clears radar mast (z=-0.191)
+        pushBox(SCRATCH_CAB_MATRIX, -0.14, 1.488, -0.147, 0.04, 0.022, 0.062, COLOR_DARK_STEEL);
         pushBox(
           SCRATCH_CAB_MATRIX,
           -0.14,
@@ -897,9 +908,10 @@ export function CabinetModsBank3D({
         if (
           Math.abs(nextX - slotAnim.currentArmX) > 1e-4 ||
           isPressing ||
-          dipOffset !== 0
+          dipOffset !== slotAnim.lastDipOffset
         ) {
           slotAnim.currentArmX = nextX;
+          slotAnim.lastDipOffset = dipOffset;
           composeCabinetWorldMatrix(slotAnim.slot, SCRATCH_CAB_MATRIX);
 
           if (slotAnim.carriageBoxIdx >= 0) {

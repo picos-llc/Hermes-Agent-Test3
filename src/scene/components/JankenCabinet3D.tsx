@@ -15,7 +15,12 @@ import {
 } from "../../state/useGameStore";
 import {
   acquireCabinetTextures,
-  BODY_ATLAS_PAD_NORM,
+  BODY_ATLAS_PAD_U,
+  BODY_ATLAS_PAD_V,
+  DECK_PANEL_STRIP_LENGTH_METERS,
+  DECK_PANEL_WIDTH_METERS,
+  DOOR_PANEL_HEIGHT_METERS,
+  DOOR_PANEL_WIDTH_METERS,
   FACEPLATE_LAMP_SPECS,
   FACEPLATE_ROULETTE_CENTER_LOCAL,
   FACEPLATE_ROULETTE_INNER_RADIUS,
@@ -202,51 +207,138 @@ export function buildCabinetChassisGeometry(): THREE.BufferGeometry {
 }
 
 export function buildCabinetPaintedPanelsGeometry(): THREE.BufferGeometry {
-  const pad = BODY_ATLAS_PAD_NORM * 0.5; // 0.01 in full-atlas UV space (2% of 0.5 quadrant)
+  // 1. Control Deck + Angled Front-Bullnose Lip [TR quadrant u: 0.5..1.0, v: 0.5..1.0]
+  // Continuous curved strip sitting 1.6mm proud of chassisGeo over sloped deck and front bullnose
+  const uDeck0 = 0.5 + BODY_ATLAS_PAD_U;
+  const uDeck1 = 1.0 - BODY_ATLAS_PAD_U;
+  const vDeck0 = 0.5 + BODY_ATLAS_PAD_V;
+  const vDeck1 = 1.0 - BODY_ATLAS_PAD_V;
 
-  // 1. Control Deck [TR quadrant u: 0.5..1.0, v: 0.5..1.0]
-  const deckGeo = remapQuadrantUv(
-    new THREE.PlaneGeometry(0.5, 0.112),
-    0.5 + pad,
-    1.0 - pad,
-    0.5 + pad,
-    1.0 - pad,
+  const panelOffset = 0.0016;
+  const lipRadius = BULLNOSE_R + panelOffset;
+  const nyFlat = Math.cos(DECK_SLOPE_RAD);
+  const nzFlat = Math.sin(DECK_SLOPE_RAD);
+  const zBaseStart = 0.1865;
+  const yBaseStart =
+    DECK_FRONT_Y + (DECK_FRONT_Z - zBaseStart) * Math.tan(DECK_SLOPE_RAD);
+
+  interface DeckProfilePoint {
+    y: number;
+    z: number;
+    ny: number;
+    nz: number;
+    s: number;
+  }
+
+  const zStart = zBaseStart + panelOffset * nzFlat;
+  const yStart = yBaseStart + panelOffset * nyFlat;
+  const zFlatEnd = BULLNOSE_CX + lipRadius * Math.cos(DECK_ARC_END);
+  const yFlatEnd = BULLNOSE_CY + lipRadius * Math.sin(DECK_ARC_END);
+  const flatLen = Math.hypot(zFlatEnd - zStart, yFlatEnd - yStart);
+
+  const profile: DeckProfilePoint[] = [
+    { y: yStart, z: zStart, ny: nyFlat, nz: nzFlat, s: 0 },
+    { y: yFlatEnd, z: zFlatEnd, ny: nyFlat, nz: nzFlat, s: flatLen },
+  ];
+
+  const arcSteps = 5;
+  const arcTotalAngle = Math.PI / 2;
+  for (let step = 1; step <= arcSteps; step++) {
+    const theta = DECK_ARC_END - (step / arcSteps) * arcTotalAngle;
+    const ny = Math.sin(theta);
+    const nz = Math.cos(theta);
+    profile.push({
+      y: BULLNOSE_CY + lipRadius * ny,
+      z: BULLNOSE_CX + lipRadius * nz,
+      ny,
+      nz,
+      s: flatLen + lipRadius * (DECK_ARC_END - theta),
+    });
+  }
+
+  const totalStripLen =
+    profile[profile.length - 1]?.s || DECK_PANEL_STRIP_LENGTH_METERS;
+  const halfDeckW = DECK_PANEL_WIDTH_METERS * 0.5;
+  const deckPositions: number[] = [];
+  const deckNormals: number[] = [];
+  const deckUvs: number[] = [];
+
+  for (let i = 0; i < profile.length - 1; i++) {
+    const a = profile[i];
+    const b = profile[i + 1];
+    const vA = vDeck1 - (a.s / totalStripLen) * (vDeck1 - vDeck0);
+    const vB = vDeck1 - (b.s / totalStripLen) * (vDeck1 - vDeck0);
+
+    // Triangle 1: (aL, bL, aR)
+    deckPositions.push(
+      -halfDeckW,
+      a.y,
+      a.z,
+      -halfDeckW,
+      b.y,
+      b.z,
+      halfDeckW,
+      a.y,
+      a.z,
+    );
+    deckNormals.push(0, a.ny, a.nz, 0, b.ny, b.nz, 0, a.ny, a.nz);
+    deckUvs.push(uDeck0, vA, uDeck0, vB, uDeck1, vA);
+
+    // Triangle 2: (aR, bL, bR)
+    deckPositions.push(
+      halfDeckW,
+      a.y,
+      a.z,
+      -halfDeckW,
+      b.y,
+      b.z,
+      halfDeckW,
+      b.y,
+      b.z,
+    );
+    deckNormals.push(0, a.ny, a.nz, 0, b.ny, b.nz, 0, b.ny, b.nz);
+    deckUvs.push(uDeck1, vA, uDeck0, vB, uDeck1, vB);
+  }
+
+  const deckGeo = new THREE.BufferGeometry();
+  deckGeo.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(deckPositions, 3),
   );
-  deckGeo.rotateX(-(Math.PI / 2 - DECK_SLOPE_RAD));
-  deckGeo.translate(
-    0,
-    0.8555 + 0.0015 * Math.cos(DECK_SLOPE_RAD),
-    0.241 + 0.0015 * Math.sin(DECK_SLOPE_RAD),
+  deckGeo.setAttribute(
+    "normal",
+    new THREE.Float32BufferAttribute(deckNormals, 3),
   );
+  deckGeo.setAttribute("uv", new THREE.Float32BufferAttribute(deckUvs, 2));
 
   // 2. Lower Service Door [BL quadrant u: 0..0.5, v: 0..0.5]
   const doorGeo = remapQuadrantUv(
-    new THREE.PlaneGeometry(0.45, 0.68),
-    0.0 + pad,
-    0.5 - pad,
-    0.0 + pad,
-    0.5 - pad,
+    new THREE.PlaneGeometry(DOOR_PANEL_WIDTH_METERS, DOOR_PANEL_HEIGHT_METERS),
+    0.0 + BODY_ATLAS_PAD_U,
+    0.5 - BODY_ATLAS_PAD_U,
+    0.0 + BODY_ATLAS_PAD_V,
+    0.5 - BODY_ATLAS_PAD_V,
   );
   doorGeo.translate(0, 0.405, 0.221);
 
-  // 3. Right-Side Exterior Teal Inspection Seal (upper-rear BR sub-rect)
+  // 3. Right-Side Exterior Teal Inspection Seal (BR upper-left 1:1 pixel square)
   const sealGeo = remapQuadrantUv(
     new THREE.PlaneGeometry(0.11, 0.11),
     0.52,
-    0.72,
-    0.32,
+    0.68,
+    0.16,
     0.48,
   );
   sealGeo.rotateY(Math.PI / 2);
   sealGeo.translate(0.271, 1.31, -0.17);
 
-  // 4. Right-Side Exterior Serial/Rating Plates (lower-rear BR sub-rect)
+  // 4. Right-Side Exterior Serial/Rating Plates (BR right sub-rect, 1:1 meter aspect)
   const platesGeo = remapQuadrantUv(
     new THREE.PlaneGeometry(0.14, 0.22),
-    0.52,
-    0.7,
-    0.02,
-    0.2,
+    0.72,
+    0.86,
+    0.04,
+    0.48,
   );
   platesGeo.rotateY(Math.PI / 2);
   platesGeo.translate(0.271, 0.24, -0.17);
@@ -322,10 +414,10 @@ export function buildCabinetStaticTrimGeometry(): THREE.BufferGeometry {
   spkRing.translate(0.1, 0.34, 0.224);
   parts.push(makeSolidColoredPart(spkRing, "#64748b"));
 
-  // Control deck dark steel button collars at exact CABINET_BUTTON_LOCAL_OFFSETS
+  // Control deck dark steel button collars at exact CABINET_BUTTON_LOCAL_OFFSETS (compact bezel matching reference)
   for (const hand of HANDS_ORDER) {
     const off = CABINET_BUTTON_LOCAL_OFFSETS[hand];
-    const collar = new THREE.CylinderGeometry(0.03, 0.033, 0.008, 14);
+    const collar = new THREE.CylinderGeometry(0.0265, 0.0285, 0.008, 14);
     collar.rotateX(DECK_SLOPE_RAD);
     collar.translate(off.lx, off.ly - 0.004, off.lz);
     parts.push(makeSolidColoredPart(collar, "#1e293b"));
@@ -407,15 +499,17 @@ export function resolveCabinetActiveWedge(
   isSpinning: boolean,
 ): number {
   if (chase?.active) {
+    if (!Number.isFinite(chase.currentWedge)) return -1;
     return ((Math.floor(chase.currentWedge) % 12) + 12) % 12;
   }
   if (
     !isSpinning &&
     machine.lastResult?.outcome === "win" &&
+    Number.isFinite(machine.lastResult.rouletteIndex) &&
     machine.lastResult.rouletteIndex >= 0 &&
     machine.lastResult.rouletteIndex < 12
   ) {
-    return machine.lastResult.rouletteIndex;
+    return Math.floor(machine.lastResult.rouletteIndex);
   }
   return -1;
 }
@@ -442,13 +536,13 @@ const SCRATCH_LOCAL_MAT = new THREE.Matrix4();
 const SCRATCH_WORLD_MAT = new THREE.Matrix4();
 
 const COLOR_WEDGE_OFF = new THREE.Color("#000000");
-const COLOR_WEDGE_JP = new THREE.Color("#fde047").multiplyScalar(0.95);
-const COLOR_WEDGE_RED = new THREE.Color("#ff4444").multiplyScalar(0.85);
-const COLOR_WEDGE_YELLOW = new THREE.Color("#fef08a").multiplyScalar(0.75);
+const COLOR_WEDGE_JP = new THREE.Color("#fde047").multiplyScalar(0.92);
+const COLOR_WEDGE_RED = new THREE.Color("#ff4444").multiplyScalar(0.82);
+const COLOR_WEDGE_YELLOW = new THREE.Color("#fef08a").multiplyScalar(0.72);
 const COLOR_LAMP_OFF = new THREE.Color("#000000");
-const COLOR_LAMP_WIN = new THREE.Color("#f59e0b").multiplyScalar(0.55);
-const COLOR_LAMP_LOSE = new THREE.Color("#dc2626").multiplyScalar(0.55);
-const COLOR_LAMP_DRAW = new THREE.Color("#0ea5e9").multiplyScalar(0.55);
+const COLOR_LAMP_WIN = new THREE.Color("#f59e0b").multiplyScalar(0.68);
+const COLOR_LAMP_LOSE = new THREE.Color("#ef4444").multiplyScalar(0.68);
+const COLOR_LAMP_DRAW = new THREE.Color("#38bdf8").multiplyScalar(0.68);
 
 interface CabinetBankResources {
   chassisGeo: THREE.BufferGeometry;
@@ -462,6 +556,8 @@ interface CabinetBankResources {
   panelsMat: THREE.MeshStandardMaterial;
   trimMat: THREE.MeshStandardMaterial;
   faceplateMat: THREE.MeshStandardMaterial;
+  raycastProxyMat: THREE.MeshBasicMaterial;
+  outcomeGlowTex: THREE.CanvasTexture;
 }
 
 function buildFaceplateWorldMatrix(slot: SlotTransform): THREE.Matrix4 {
@@ -500,12 +596,15 @@ export function JankenCabinetBank3D({
   includeLedAndMods = true,
   capacity = CABINET_BANK_CAPACITY,
 }: JankenCabinetBank3DProps) {
-  const safeCap = Math.max(1, Math.min(CABINET_BANK_CAPACITY, Math.floor(capacity)));
+  const safeCap = Number.isFinite(capacity)
+    ? Math.max(1, Math.min(CABINET_BANK_CAPACITY, Math.floor(capacity)))
+    : CABINET_BANK_CAPACITY;
   const [resources, setResources] = useState<CabinetBankResources | null>(null);
 
   const chassisRef = useRef<THREE.InstancedMesh>(null);
   const panelsRef = useRef<THREE.InstancedMesh>(null);
   const trimRef = useRef<THREE.InstancedMesh>(null);
+  const faceplateRef = useRef<THREE.InstancedMesh>(null);
   const wedgeGlowRef = useRef<THREE.InstancedMesh>(null);
   const outcomeLampRef = useRef<THREE.InstancedMesh>(null);
   const buttonMeshesRef = useRef<Record<string, THREE.Mesh | null>>({});
@@ -526,14 +625,14 @@ export function JankenCabinetBank3D({
     const chassisMat = new THREE.MeshStandardMaterial({
       color: "#ffffff",
       map: texBundle.bodyAtlasTexture,
-      roughness: 0.58,
-      metalness: 0.16,
+      roughness: 0.62,
+      metalness: 0.12,
     });
     const panelsMat = new THREE.MeshStandardMaterial({
-      color: "#ffffff",
+      color: "#f1f4f8",
       map: texBundle.bodyAtlasTexture,
-      roughness: 0.45,
-      metalness: 0.14,
+      roughness: 0.58,
+      metalness: 0.06,
     });
     const trimMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
@@ -541,10 +640,13 @@ export function JankenCabinetBank3D({
       metalness: 0.72,
     });
     const faceplateMat = new THREE.MeshStandardMaterial({
-      color: "#ffffff",
+      color: "#dce2ea",
       map: texBundle.faceplateTexture,
-      roughness: 0.28,
-      metalness: 0.08,
+      roughness: 0.65,
+      metalness: 0.02,
+    });
+    const raycastProxyMat = new THREE.MeshBasicMaterial({
+      visible: false,
     });
 
     setResources({
@@ -559,6 +661,8 @@ export function JankenCabinetBank3D({
       panelsMat,
       trimMat,
       faceplateMat,
+      raycastProxyMat,
+      outcomeGlowTex: texBundle.outcomeGlowTexture,
     });
 
     return () => {
@@ -576,6 +680,7 @@ export function JankenCabinetBank3D({
       panelsMat.dispose();
       trimMat.dispose();
       faceplateMat.dispose();
+      raycastProxyMat.dispose();
       releaseCabinetTextures();
     };
   }, []);
@@ -611,14 +716,8 @@ export function JankenCabinetBank3D({
   useLayoutEffect(() => {
     if (!resources) return;
 
-    // Chassis enables Layer 1 WITHOUT userData.cabinetId / userData.interactTarget
-    // so cabinet walls/back occlude rear/side raycasts cleanly via FPSController line 426.
-    if (chassisRef.current) {
-      chassisRef.current.layers.enable(1);
-    }
-
-    const activeCount = activeMachines.length;
-    for (let i = 0; i < activeCount; i++) {
+    let activeCount = 0;
+    for (let i = 0; i < activeMachines.length; i++) {
       const machine = activeMachines[i];
       const slot = slotOverrides?.[machine.id] ?? CABINET_SLOTS[machine.id - 1];
       if (!slot) continue;
@@ -628,12 +727,21 @@ export function JankenCabinetBank3D({
       SCRATCH_OBJ.scale.setScalar(1);
       SCRATCH_OBJ.updateMatrix();
 
-      chassisRef.current?.setMatrixAt(i, SCRATCH_OBJ.matrix);
-      panelsRef.current?.setMatrixAt(i, SCRATCH_OBJ.matrix);
-      trimRef.current?.setMatrixAt(i, SCRATCH_OBJ.matrix);
+      chassisRef.current?.setMatrixAt(activeCount, SCRATCH_OBJ.matrix);
+      panelsRef.current?.setMatrixAt(activeCount, SCRATCH_OBJ.matrix);
+      trimRef.current?.setMatrixAt(activeCount, SCRATCH_OBJ.matrix);
+
+      const faceMat = buildFaceplateWorldMatrix(slot);
+      faceplateRef.current?.setMatrixAt(activeCount, faceMat);
+      activeCount += 1;
     }
 
-    for (const mesh of [chassisRef.current, panelsRef.current, trimRef.current]) {
+    for (const mesh of [
+      chassisRef.current,
+      panelsRef.current,
+      trimRef.current,
+      faceplateRef.current,
+    ]) {
       if (!mesh) continue;
       mesh.count = activeCount;
       mesh.visible = activeCount > 0;
@@ -827,7 +935,7 @@ export function JankenCabinetBank3D({
 
   return (
     <group name="janken-cabinet-bank">
-      {/* 1. Extruded Steel Chassis (InstancedMesh, Layer 1 occluder WITHOUT cabinetId) */}
+      {/* 1. Extruded Steel Chassis (InstancedMesh, Layer 0 only — shadows + visual body) */}
       <instancedMesh
         ref={chassisRef}
         name="janken-cabinet-chassis-pool"
@@ -837,7 +945,7 @@ export function JankenCabinetBank3D({
         frustumCulled={false}
       />
 
-      {/* 2. Control Deck, Lower Door & Right-Side Decals (1 InstancedMesh sharing bodyAtlasTexture) */}
+      {/* 2. Control Deck + Bullnose Lip, Lower Door & Right-Side Decals (1 InstancedMesh sharing bodyAtlasTexture) */}
       <instancedMesh
         ref={panelsRef}
         name="janken-cabinet-panels-pool"
@@ -857,7 +965,17 @@ export function JankenCabinetBank3D({
         frustumCulled={false}
       />
 
-      {/* 4. Individual Layer-1 Faceplates (userData.cabinetId for 1/2/3 hotkeys) & 3 Convex Yellow Buttons */}
+      {/* 4. Instanced Sloped Acrylic Faceplates (Layer 0 only -> 1 draw call across all 10 cabinets!) */}
+      <instancedMesh
+        ref={faceplateRef}
+        name="janken-cabinet-faceplates-pool"
+        args={[resources.faceplateGeo, resources.faceplateMat, safeCap]}
+        castShadow={false}
+        receiveShadow={false}
+        frustumCulled={false}
+      />
+
+      {/* 5. Per-Cabinet Layer-1 Raycast Proxies (0 draw calls, ONLY Layer 1) & 3 Convex Yellow Buttons */}
       {activeMachines.map((machine) => {
         const slot = slotOverrides?.[machine.id] ?? CABINET_SLOTS[machine.id - 1];
         if (!slot) return null;
@@ -869,21 +987,16 @@ export function JankenCabinetBank3D({
             position={[slot.x, slot.y, slot.z]}
             rotation={[0, slot.rotY, 0]}
           >
-            {/* Sloped Acrylic Faceplate (Layer 1 + cabinetId, NO interactTarget) */}
+            {/* Invisible Layer-1 Chassis Raycast Proxy (ONLY Layer 1, userData.cabinetId, NO interactTarget) */}
             <mesh
-              geometry={resources.faceplateGeo}
-              material={resources.faceplateMat}
-              position={[
-                CABINET_FACEPLATE_ANCHOR.x,
-                CABINET_FACEPLATE_ANCHOR.y,
-                CABINET_FACEPLATE_ANCHOR.z,
-              ]}
-              rotation={[CABINET_FACEPLATE_ANCHOR.tiltX, 0, 0]}
+              name={`janken-cabinet-proxy-${machine.id}`}
+              geometry={resources.chassisGeo}
+              material={resources.raycastProxyMat}
               castShadow={false}
               receiveShadow={false}
               ref={(el) => {
                 if (!el) return;
-                el.layers.enable(1);
+                el.layers.set(1);
                 el.userData.cabinetId = machine.id;
               }}
             />
@@ -929,7 +1042,7 @@ export function JankenCabinetBank3D({
         );
       })}
 
-      {/* 5. 12-Wedge Roulette Glow Overlay (AdditiveBlending, fog=false) */}
+      {/* 6. 12-Wedge Roulette Glow Overlay (AdditiveBlending, fog=false) */}
       <instancedMesh
         ref={wedgeGlowRef}
         name="janken-roulette-glow-pool"
@@ -941,7 +1054,7 @@ export function JankenCabinetBank3D({
         <meshBasicMaterial
           color="#ffffff"
           transparent
-          opacity={0.78}
+          opacity={0.72}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
           fog={false}
@@ -950,7 +1063,7 @@ export function JankenCabinetBank3D({
         />
       </instancedMesh>
 
-      {/* 6. 4-Corner Outcome Lamps (AdditiveBlending, fog=false) */}
+      {/* 7. 4-Corner Soft Radial Outcome Lamps (AdditiveBlending, fog=false) */}
       <instancedMesh
         ref={outcomeLampRef}
         name="janken-outcome-lamps-pool"
@@ -961,8 +1074,9 @@ export function JankenCabinetBank3D({
       >
         <meshBasicMaterial
           color="#ffffff"
+          map={resources.outcomeGlowTex}
           transparent
-          opacity={0.38}
+          opacity={0.75}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
           fog={false}

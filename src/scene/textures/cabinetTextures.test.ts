@@ -5,6 +5,8 @@ import { ROULETTE_WEDGES } from "../../game/constants";
 import { createMachine } from "../../game/engine";
 import {
   acquireCabinetTextures,
+  BODY_ATLAS_CANVAS_HEIGHT,
+  BODY_ATLAS_CANVAS_WIDTH,
   FACEPLATE_ROULETTE_CENTER_LOCAL,
   FACEPLATE_ROULETTE_CENTER_PX,
   faceplatePxToLocal,
@@ -16,9 +18,17 @@ import {
   releaseCabinetTextures,
 } from "./cabinetTextures";
 
+interface RecordedArcCall {
+  r: number;
+  scaleX: number;
+  scaleY: number;
+}
+
 interface RecordedCanvasOp {
   texts: string[];
   fillRects: Array<[number, number, number, number]>;
+  clearRects: Array<[number, number, number, number]>;
+  arcs: RecordedArcCall[];
 }
 
 function installCanvas2DMock(): {
@@ -35,8 +45,14 @@ function installCanvas2DMock(): {
     if (contextId !== "2d") {
       return origGetContext.call(this, contextId as never);
     }
-    const record: RecordedCanvasOp = { texts: [], fillRects: [] };
+    const record: RecordedCanvasOp = {
+      texts: [],
+      fillRects: [],
+      clearRects: [],
+      arcs: [],
+    };
     ops.push(record);
+    const scaleStack: Array<[number, number]> = [[1, 1]];
     const gradientStub = {
       addColorStop: () => {},
     };
@@ -48,22 +64,39 @@ function installCanvas2DMock(): {
       font: "12px sans-serif",
       textAlign: "left",
       textBaseline: "alphabetic",
-      save: () => {},
-      restore: () => {},
+      save: () => {
+        const top = scaleStack[scaleStack.length - 1] ?? [1, 1];
+        scaleStack.push([top[0], top[1]]);
+      },
+      restore: () => {
+        if (scaleStack.length > 1) scaleStack.pop();
+      },
       translate: () => {},
       rotate: () => {},
-      scale: () => {},
+      scale: (sx: number, sy: number) => {
+        const top = scaleStack[scaleStack.length - 1];
+        if (top) {
+          top[0] *= sx;
+          top[1] *= sy;
+        }
+      },
       beginPath: () => {},
       closePath: () => {},
       moveTo: () => {},
       lineTo: () => {},
       quadraticCurveTo: () => {},
       bezierCurveTo: () => {},
-      arc: () => {},
+      arc: (_x: number, _y: number, r: number) => {
+        const top = scaleStack[scaleStack.length - 1] ?? [1, 1];
+        record.arcs.push({ r, scaleX: top[0], scaleY: top[1] });
+      },
       rect: () => {},
       clip: () => {},
       fill: () => {},
       stroke: () => {},
+      clearRect: (x: number, y: number, w: number, h: number) => {
+        record.clearRects.push([x, y, w, h]);
+      },
       fillRect: (x: number, y: number, w: number, h: number) => {
         record.fillRects.push([x, y, w, h]);
       },
@@ -107,7 +140,7 @@ describe("src/scene/textures/cabinetTextures.ts", () => {
     vi.restoreAllMocks();
   });
 
-  it("creates faceplate, body atlas, and halo textures with SRGBColorSpace and authentic Japanese markings", () => {
+  it("creates faceplate, 2048x1024 body atlas, halo, and radial outcome glow textures with SRGBColorSpace and aspect-compensated geometry", () => {
     const bundle = acquireCabinetTextures();
 
     expect(bundle.faceplateTexture.image.width).toBe(1024);
@@ -118,7 +151,9 @@ describe("src/scene/textures/cabinetTextures.ts", () => {
       THREE.LinearMipmapLinearFilter,
     );
 
-    expect(bundle.bodyAtlasTexture.image.width).toBe(1024);
+    expect(bundle.bodyAtlasTexture.image.width).toBe(BODY_ATLAS_CANVAS_WIDTH);
+    expect(bundle.bodyAtlasTexture.image.height).toBe(BODY_ATLAS_CANVAS_HEIGHT);
+    expect(bundle.bodyAtlasTexture.image.width).toBe(2048);
     expect(bundle.bodyAtlasTexture.image.height).toBe(1024);
     expect(bundle.bodyAtlasTexture.colorSpace).toBe(THREE.SRGBColorSpace);
     expect(bundle.bodyAtlasTexture.generateMipmaps).toBe(true);
@@ -128,6 +163,12 @@ describe("src/scene/textures/cabinetTextures.ts", () => {
     expect(bundle.feverHaloTexture.colorSpace).toBe(THREE.SRGBColorSpace);
     expect(bundle.feverHaloTexture.generateMipmaps).toBe(false);
     expect(bundle.feverHaloTexture.minFilter).toBe(THREE.LinearFilter);
+
+    expect(bundle.outcomeGlowTexture.image.width).toBe(128);
+    expect(bundle.outcomeGlowTexture.image.height).toBe(128);
+    expect(bundle.outcomeGlowTexture.colorSpace).toBe(THREE.SRGBColorSpace);
+    expect(bundle.outcomeGlowTexture.generateMipmaps).toBe(false);
+    expect(bundle.outcomeGlowTexture.minFilter).toBe(THREE.LinearFilter);
 
     const allDrawnText = canvasMock!.ops.flatMap((op) => op.texts);
     expect(allDrawnText).toContain("ジャンケンマン");
@@ -146,10 +187,31 @@ describe("src/scene/textures/cabinetTextures.ts", () => {
     }
 
     expect(allDrawnText).toContain("あそびかた");
+    expect(allDrawnText).toContain("1.コイン投入");
     expect(allDrawnText).toContain("グー");
     expect(allDrawnText).toContain("チョキ");
     expect(allDrawnText).toContain("パー");
     expect(allDrawnText).toContain("検査済");
+
+    // Verify aspect-compensated speaker backing (0.067m <= 0.068m) & dots (0.0031m) in bodyAtlasTexture (ops[1])
+    const bodyOp = canvasMock!.ops[1];
+    expect(bodyOp).toBeDefined();
+    const spkBacking = bodyOp.arcs.find((a) => Math.abs(a.r - 0.067) < 1e-6);
+    expect(spkBacking).toBeDefined();
+    // [BL] quadrant is 984 x 492 px mapping 0.45m x 0.68m -> scaleX = 984/0.45, scaleY = 492/0.68
+    expect(spkBacking!.scaleX).toBeCloseTo(984 / 0.45, 2);
+    expect(spkBacking!.scaleY).toBeCloseTo(492 / 0.68, 2);
+    // Converting back to 3D meters confirms exact circle (width === height === 0.067m <= 0.068m)
+    const rxMeters = (spkBacking!.r * spkBacking!.scaleX) / (984 / 0.45);
+    const ryMeters = (spkBacking!.r * spkBacking!.scaleY) / (492 / 0.68);
+    expect(rxMeters).toBeCloseTo(0.067, 5);
+    expect(ryMeters).toBeCloseTo(0.067, 5);
+    expect(ryMeters).toBeLessThanOrEqual(0.068);
+
+    // Verify 検査済 seal (r=0.042m) uses 1:1 square pixel-per-meter scaling (~2978.9 px/m)
+    const sealArc = bodyOp.arcs.find((a) => Math.abs(a.r - 0.042) < 1e-6);
+    expect(sealArc).toBeDefined();
+    expect(sealArc!.scaleX).toBeCloseTo(sealArc!.scaleY, 2);
   });
 
   it("ref-counts static textures safely across React StrictMode double-mount and disposes cleanly on last release", () => {
@@ -159,24 +221,28 @@ describe("src/scene/textures/cabinetTextures.ts", () => {
     const disposeFace = vi.spyOn(first.faceplateTexture, "dispose");
     const disposeBody = vi.spyOn(first.bodyAtlasTexture, "dispose");
     const disposeHalo = vi.spyOn(first.feverHaloTexture, "dispose");
+    const disposeGlow = vi.spyOn(first.outcomeGlowTexture, "dispose");
 
     const second = acquireCabinetTextures();
     expect(getCabinetTextureRefCount()).toBe(2);
     expect(second.faceplateTexture).toBe(first.faceplateTexture);
     expect(second.bodyAtlasTexture).toBe(first.bodyAtlasTexture);
     expect(second.feverHaloTexture).toBe(first.feverHaloTexture);
+    expect(second.outcomeGlowTexture).toBe(first.outcomeGlowTexture);
 
     releaseCabinetTextures();
     expect(getCabinetTextureRefCount()).toBe(1);
     expect(disposeFace).not.toHaveBeenCalled();
     expect(disposeBody).not.toHaveBeenCalled();
     expect(disposeHalo).not.toHaveBeenCalled();
+    expect(disposeGlow).not.toHaveBeenCalled();
 
     releaseCabinetTextures();
     expect(getCabinetTextureRefCount()).toBe(0);
     expect(disposeFace).toHaveBeenCalledTimes(1);
     expect(disposeBody).toHaveBeenCalledTimes(1);
     expect(disposeHalo).toHaveBeenCalledTimes(1);
+    expect(disposeGlow).toHaveBeenCalledTimes(1);
 
     // Extra release is a safe no-op
     releaseCabinetTextures();
@@ -186,6 +252,7 @@ describe("src/scene/textures/cabinetTextures.ts", () => {
     const third = acquireCabinetTextures();
     expect(getCabinetTextureRefCount()).toBe(1);
     expect(third.faceplateTexture).not.toBe(first.faceplateTexture);
+    expect(third.outcomeGlowTexture).not.toBe(first.outcomeGlowTexture);
   });
 
   it("maps faceplate pixels and clockwise 12-wedge roulette angles identically between Canvas 2D and Three.js", () => {
@@ -264,6 +331,11 @@ describe("src/scene/textures/cabinetTextures.ts", () => {
       expect(uv.vMin).toBeLessThan(uv.vMax);
     }
     expect(getHintCellUvRect(0).vMin).toBeGreaterThan(getHintCellUvRect(8).vMax);
+
+    // Respect maxSlots limit on resize
+    const changed4 = atlas.updateMachines([m1, m2Next], 1);
+    expect(changed4).toBe(true);
+    expect(atlas.getRedrawCount()).toBe(initialRedraws + 2);
 
     const disposeSpy = vi.spyOn(atlas.texture, "dispose");
     atlas.dispose();

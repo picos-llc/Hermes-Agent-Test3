@@ -8,8 +8,15 @@ export const FACEPLATE_SIZE_METERS = 0.49;
 export const FACEPLATE_CANVAS_SIZE = 1024;
 export const FACEPLATE_ROULETTE_CENTER_PX = { x: 512, y: 558 } as const;
 
-export const BODY_ATLAS_CANVAS_SIZE = 1024;
-export const BODY_ATLAS_PAD_NORM = 0.02; // 2% inner margin inside each 512x512 quadrant
+export const BODY_ATLAS_CANVAS_WIDTH = 2048;
+export const BODY_ATLAS_CANVAS_HEIGHT = 1024;
+export const BODY_ATLAS_PAD_NORM = 0.02; // 2% inner margin inside each quadrant
+export const BODY_ATLAS_PAD_U = 0.01; // 0.02 * 0.5 quadrant width
+export const BODY_ATLAS_PAD_V = 0.01; // 0.02 * 0.5 quadrant height
+export const DECK_PANEL_WIDTH_METERS = 0.5;
+export const DECK_PANEL_STRIP_LENGTH_METERS = 0.1457;
+export const DOOR_PANEL_WIDTH_METERS = 0.45;
+export const DOOR_PANEL_HEIGHT_METERS = 0.68;
 
 export const HINT_LCD_ATLAS_WIDTH = 512;
 export const HINT_LCD_ATLAS_HEIGHT = 640;
@@ -73,10 +80,10 @@ function makeLampSpec(
 }
 
 export const FACEPLATE_LAMP_SPECS: readonly FaceplateLampSpec[] = [
-  makeLampSpec("topLeftWin", "win", 190, 304, 0.11, 0.088, "#fde047"),
-  makeLampSpec("topRightWin", "win", 834, 304, 0.11, 0.088, "#fde047"),
-  makeLampSpec("bottomLeftLose", "lose", 190, 805, 0.095, 0.095, "#ef4444"),
-  makeLampSpec("bottomRightDraw", "draw", 834, 805, 0.095, 0.095, "#38bdf8"),
+  makeLampSpec("topLeftWin", "win", 190, 304, 0.15, 0.125, "#fde047"),
+  makeLampSpec("topRightWin", "win", 834, 304, 0.15, 0.125, "#fde047"),
+  makeLampSpec("bottomLeftLose", "lose", 190, 805, 0.135, 0.135, "#ef4444"),
+  makeLampSpec("bottomRightDraw", "draw", 834, 805, 0.135, 0.135, "#38bdf8"),
 ] as const;
 
 export function getRouletteWedgeAngles(index: number): {
@@ -611,332 +618,422 @@ export function createFaceplateTexture(): THREE.CanvasTexture {
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 4;
   texture.needsUpdate = true;
   return texture;
 }
 
 export function createBodyAtlasTexture(): THREE.CanvasTexture {
-  const S = BODY_ATLAS_CANVAS_SIZE;
-  const Q = S / 2; // 512
-  const pad = Math.round(Q * BODY_ATLAS_PAD_NORM); // 10 px
-  const { canvas, ctx } = createCanvas2D(S, S);
+  const W = BODY_ATLAS_CANVAS_WIDTH;
+  const H = BODY_ATLAS_CANVAS_HEIGHT;
+  const QW = W / 2; // 1024
+  const QH = H / 2; // 512
+  const padX = Math.round(W * BODY_ATLAS_PAD_U); // 20 px
+  const padY = Math.round(H * BODY_ATLAS_PAD_V); // 10 px
+  const { canvas, ctx } = createCanvas2D(W, H);
   const rand = createSeededRandom(19850428);
 
   if (ctx) {
     // ------------------------------------------------------------------
-    // [TL: x 0..512, y 0..512] Weathered cream-ivory steel sheet body
+    // [TL: x 0..1024, y 0..512] Weathered cream-ivory steel sheet body
     // ------------------------------------------------------------------
-    const steelGrad = ctx.createLinearGradient(0, 0, Q, Q);
+    const steelGrad = ctx.createLinearGradient(0, 0, QW, QH);
     steelGrad.addColorStop(0, "#EFECE0");
     steelGrad.addColorStop(0.55, "#EAE5D6");
     steelGrad.addColorStop(1, "#DED8C5");
     ctx.fillStyle = steelGrad;
-    ctx.fillRect(0, 0, Q, Q);
+    ctx.fillRect(0, 0, QW, QH);
 
     // Fine painted steel grain
-    for (let i = 0; i < 1400; i++) {
-      const x = rand() * Q;
-      const y = rand() * Q;
-      const shade = rand() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(65,55,42,0.04)";
+    for (let i = 0; i < 1800; i++) {
+      const x = rand() * QW;
+      const y = rand() * QH;
+      const shade =
+        rand() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(65,55,42,0.04)";
       ctx.fillStyle = shade;
       ctx.fillRect(x, y, 2, 2);
     }
 
     // Subtle primer/paint chips along quadrant perimeter (vintage patina)
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 55; i++) {
       const edgePick = Math.floor(rand() * 4);
-      let cx = 20 + rand() * (Q - 40);
-      let cy = 20 + rand() * (Q - 40);
-      if (edgePick === 0) cx = 14 + rand() * 8;
-      else if (edgePick === 1) cx = Q - 14 - rand() * 8;
+      let cx = 40 + rand() * (QW - 80);
+      let cy = 20 + rand() * (QH - 40);
+      if (edgePick === 0) cx = 28 + rand() * 14;
+      else if (edgePick === 1) cx = QW - 28 - rand() * 14;
       else if (edgePick === 2) cy = 14 + rand() * 8;
-      else cy = Q - 14 - rand() * 8;
+      else cy = QH - 14 - rand() * 8;
       ctx.fillStyle = rand() > 0.4 ? "#5c5244" : "#7d6f5d";
-      ctx.fillRect(cx, cy, 1.5 + rand() * 2.5, 1 + rand() * 1.6);
+      ctx.fillRect(cx, cy, 2 + rand() * 3.5, 1 + rand() * 1.6);
     }
 
     // ------------------------------------------------------------------
-    // [TR: x 512..1024, y 0..512] Hazard Control Deck (0.50m x 0.112m)
+    // [TR: x 1024..2048, y 0..512] Hazard Control Deck + Bullnose Lip
+    // Exact meter-to-pixel mapping for 0.50m x 0.1457m continuous deck/lip strip
     // ------------------------------------------------------------------
-    const dx0 = Q + pad;
-    const dy0 = pad;
-    const dw = Q - pad * 2; // 492
-    const dh = Q - pad * 2; // 492
+    const dx0 = QW + padX;
+    const dy0 = padY;
+    const dw = QW - padX * 2; // 984 px
+    const dh = QH - padY * 2; // 492 px
 
     ctx.fillStyle = "#EAE5D6";
-    ctx.fillRect(Q, 0, Q, Q);
+    ctx.fillRect(QW, 0, QW, QH);
 
-    // Red & white diagonal hazard stripe border
+    // Draw inside 3D-meter space (mx in [0, 0.50], my in [0, 0.1457]) so ALL text/circles
+    // have zero aspect distortion in 3D!
+    const pxPerMeterDeckX = dw / DECK_PANEL_WIDTH_METERS;
+    const pxPerMeterDeckY = dh / DECK_PANEL_STRIP_LENGTH_METERS;
+
     ctx.save();
     ctx.beginPath();
     ctx.rect(dx0, dy0, dw, dh);
     ctx.clip();
+    ctx.translate(dx0, dy0);
+    ctx.scale(pxPerMeterDeckX, pxPerMeterDeckY);
+
+    // Red & white diagonal hazard stripe border
     ctx.fillStyle = "#f8fafc";
-    ctx.fillRect(dx0, dy0, dw, dh);
+    ctx.fillRect(0, 0, DECK_PANEL_WIDTH_METERS, DECK_PANEL_STRIP_LENGTH_METERS);
     ctx.fillStyle = "#dc2626";
-    const stripe = 26;
-    for (let x = dx0 - dh; x < dx0 + dw + dh; x += stripe * 2) {
+    const stripeW = 0.016;
+    const shear = 0.032;
+    for (
+      let x = -0.08;
+      x < DECK_PANEL_WIDTH_METERS + 0.08;
+      x += stripeW * 2
+    ) {
       ctx.beginPath();
-      ctx.moveTo(x, dy0);
-      ctx.lineTo(x + stripe, dy0);
-      ctx.lineTo(x + stripe - dh, dy0 + dh);
-      ctx.lineTo(x - dh, dy0 + dh);
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + stripeW, 0);
+      ctx.lineTo(x + stripeW - shear, DECK_PANEL_STRIP_LENGTH_METERS);
+      ctx.lineTo(x - shear, DECK_PANEL_STRIP_LENGTH_METERS);
       ctx.closePath();
       ctx.fill();
     }
-    ctx.restore();
 
-    // Inner cream control deck plate
-    const plateX = dx0 + 18;
-    const plateY = dy0 + 26;
-    const plateW = dw - 36;
-    const plateH = dh - 52;
-    drawRoundedRectPath(ctx, plateX, plateY, plateW, plateH, 8);
+    // Inner cream control deck plate spanning top sloped face + upper bullnose
+    const plateX = 0.011;
+    const plateY = 0.007;
+    const plateW = DECK_PANEL_WIDTH_METERS - 0.022;
+    const plateH = 0.104;
+    drawRoundedRectPath(ctx, plateX, plateY, plateW, plateH, 0.004);
     ctx.fillStyle = "#f4edd4";
     ctx.fill();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 0.0018;
+    ctx.strokeStyle = "#7f1d1d";
+    ctx.stroke();
+
+    // Clean lower front-lip cream strip behind the 3 red hand pills
+    drawRoundedRectPath(ctx, 0.165, 0.114, 0.295, 0.026, 0.004);
+    ctx.fillStyle = "#f4edd4";
+    ctx.fill();
+    ctx.lineWidth = 0.0015;
     ctx.strokeStyle = "#7f1d1d";
     ctx.stroke();
 
     // 4 Corner screws
     const screws: readonly [number, number][] = [
-      [dx0 + 10, dy0 + 13],
-      [dx0 + dw - 10, dy0 + 13],
-      [dx0 + 10, dy0 + dh - 13],
-      [dx0 + dw - 10, dy0 + dh - 13],
+      [0.006, 0.004],
+      [DECK_PANEL_WIDTH_METERS - 0.006, 0.004],
+      [0.006, DECK_PANEL_STRIP_LENGTH_METERS - 0.005],
+      [DECK_PANEL_WIDTH_METERS - 0.006, DECK_PANEL_STRIP_LENGTH_METERS - 0.005],
     ];
     for (const [sx, sy] of screws) {
       ctx.beginPath();
-      ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 0.0032, 0, Math.PI * 2);
       ctx.fillStyle = "#94a3b8";
       ctx.fill();
       ctx.strokeStyle = "#1e293b";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 0.001;
       ctx.stroke();
     }
 
-    // Left yellow "あそびかた" instruction panel (fracX 0.045..0.29)
-    // Compensate 0.50m x 0.112m plane aspect ratio (4.46:1) so text & medallions stay crisp in 3D
-    const howX = dx0 + Math.round(dw * 0.045);
-    const howW = Math.round(dw * 0.245);
-    const howY = plateY + 14;
-    const howH = plateH - 28;
-    drawRoundedRectPath(ctx, howX, howY, howW, howH, 6);
+    // Left yellow "あそびかた" instruction panel on flat sloped deck (mx 0.018..0.165, my 0.011..0.107)
+    const howX = 0.018;
+    const howW = 0.146;
+    const howY = 0.011;
+    const howH = 0.096;
+    drawRoundedRectPath(ctx, howX, howY, howW, howH, 0.004);
     ctx.fillStyle = "#facc15";
     ctx.fill();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 0.002;
     ctx.strokeStyle = "#92400e";
     ctx.stroke();
 
+    // Red header pill + crisp white "あそびかた"
+    drawRoundedRectPath(ctx, howX + 0.005, howY + 0.004, howW - 0.01, 0.022, 0.003);
     ctx.fillStyle = "#dc2626";
-    drawRoundedRectPath(ctx, howX + 6, howY + 12, howW - 12, 82, 4);
     ctx.fill();
+
+    // Temporarily work in high-res text units (1 unit = 1 mm -> 1000 units = 1 meter)
+    // so font sizes are standard legible pixel integers (11..16) without floating-point font bugs!
     ctx.save();
-    ctx.translate(howX + howW * 0.5, howY + 53);
-    ctx.scale(0.85, 3.3);
+    ctx.scale(0.001, 0.001); // 1 unit = 1 mm in 3D space
+
     ctx.fillStyle = "#ffffff";
-    ctx.font = "900 18px 'Noto Sans JP', sans-serif";
+    ctx.font = "900 14px 'Noto Sans JP', sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("あそびかた", 0, 0);
-    ctx.restore();
+    ctx.fillText("あそびかた", (howX + howW * 0.5) * 1000, (howY + 0.015) * 1000);
 
-    ctx.save();
-    ctx.translate(howX + 10, howY + 130);
-    ctx.scale(0.75, 2.8);
     ctx.fillStyle = "#451a03";
-    ctx.font = "900 14px 'Noto Sans JP', sans-serif";
+    ctx.font = "900 12px 'Noto Sans JP', sans-serif";
     ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText("1.コイン投入", 0, 0);
-    ctx.fillText("2.手をえらぶ", 0, 26);
-    ctx.fillText("3.勝てば倍率", 0, 52);
+    ctx.fillText("1.コイン投入", (howX + 0.008) * 1000, (howY + 0.036) * 1000);
+    ctx.fillText("2.手をえらぶ", (howX + 0.008) * 1000, (howY + 0.053) * 1000);
+    ctx.fillText("3.勝てば倍率", (howX + 0.008) * 1000, (howY + 0.070) * 1000);
     ctx.fillStyle = "#b91c1c";
-    ctx.fillText("最高50倍JP!", 0, 82);
+    ctx.font = "900 13px 'Noto Sans JP', sans-serif";
+    ctx.fillText("最高50倍JP!", (howX + 0.008) * 1000, (howY + 0.087) * 1000);
     ctx.restore();
 
-    // 3 Button Columns aligned to CABINET_BUTTON_LOCAL_OFFSETS (0.42 / 0.64 / 0.86)
-    // Medallions sit cleanly behind buttons (Z ~ 0.207, py = 112), red pills right above collars (py = 224)
-    const buttonCols: readonly { hand: Hand; fracX: number }[] = [
-      { hand: "rock", fracX: 0.42 },
-      { hand: "scissors", fracX: 0.64 },
-      { hand: "paper", fracX: 0.86 },
+    // 3 Button Columns aligned to exact CABINET_BUTTON_LOCAL_OFFSETS (lx = -0.04, +0.07, +0.18)
+    // Button collar occupies my ~ 0.0516..0.1086; medallions sit cleanly behind at my=0.0295,
+    // and red "グー / チョキ / パー" pills sit cleanly IN FRONT on the bullnose lip at my=0.1275!
+    const buttonCols: readonly { hand: Hand; mx: number }[] = [
+      { hand: "rock", mx: 0.25 - 0.04 }, // 0.21m (fracX = 0.42)
+      { hand: "scissors", mx: 0.25 + 0.07 }, // 0.32m (fracX = 0.64)
+      { hand: "paper", mx: 0.25 + 0.18 }, // 0.43m (fracX = 0.86)
     ];
     for (const col of buttonCols) {
-      const bx = dx0 + dw * col.fracX;
-
+      // Green circular hand medallion cleanly behind button collar
       ctx.save();
-      ctx.translate(bx, dy0 + 114);
-      ctx.scale(0.72, 3.2);
+      ctx.translate(col.mx, 0.0295);
       ctx.beginPath();
-      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.arc(0, 0, 0.0185, 0, Math.PI * 2);
       ctx.fillStyle = "#14532d";
       ctx.fill();
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 0.0022;
       ctx.strokeStyle = "#facc15";
       ctx.stroke();
 
+      ctx.scale(0.00056, 0.00056);
       drawDeckHandIcon(ctx, 0, 0, col.hand);
       ctx.restore();
 
-      // Red pill label cleanly behind/above button collar (Z ~ 0.230)
-      drawRoundedRectPath(ctx, bx - 36, dy0 + 206, 72, 54, 8);
+      // Red pill label cleanly unobstructed on the angled front-bullnose lip
+      drawRoundedRectPath(ctx, col.mx - 0.036, 0.118, 0.072, 0.019, 0.004);
       ctx.fillStyle = "#dc2626";
       ctx.fill();
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 0.0014;
       ctx.strokeStyle = "#7f1d1d";
       ctx.stroke();
 
       ctx.save();
-      ctx.translate(bx, dy0 + 233);
-      ctx.scale(0.75, 2.7);
+      ctx.scale(0.001, 0.001);
       ctx.fillStyle = "#fde047";
-      ctx.font = "900 15px 'Noto Sans JP', sans-serif";
+      ctx.font = "900 13px 'Noto Sans JP', sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(HAND_JA_LABELS[col.hand], 0, 0);
+      ctx.fillText(HAND_JA_LABELS[col.hand], col.mx * 1000, 0.1275 * 1000);
       ctx.restore();
     }
 
-    // Compact right coin plate
-    const coinBoxX = dx0 + Math.round(dw * 0.928);
-    const coinBoxW = Math.round(dw * 0.05);
-    drawRoundedRectPath(ctx, coinBoxX, howY, coinBoxW, howH, 4);
+    // Compact right coin instruction badge (matching reference right cabinet)
+    drawRoundedRectPath(ctx, 0.465, howY, 0.02, howH, 0.003);
     ctx.fillStyle = "#fde047";
     ctx.fill();
     ctx.strokeStyle = "#92400e";
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 0.0016;
     ctx.stroke();
 
+    ctx.restore();
+
     // ------------------------------------------------------------------
-    // [BL: x 0..512, y 512..1024] Lower Front Service Door Details
+    // [BL: x 0..1024, y 512..1024] Lower Front Service Door Details
     // Exact mapping to 0.45m x 0.68m doorGeo centered at (0, 0.405)
     // ------------------------------------------------------------------
-    const bx0 = pad;
-    const by0 = Q + pad;
-    const bw = Q - pad * 2;
-    const bh = Q - pad * 2;
-    const doorLocalToBlPx = (lx: number, ly: number): [number, number] => [
-      bx0 + ((lx + 0.225) / 0.45) * bw,
-      by0 + ((0.745 - ly) / 0.68) * bh,
-    ];
+    const bx0 = padX;
+    const by0 = QH + padY;
+    const bw = QW - padX * 2; // 984 px
+    const bh = QH - padY * 2; // 492 px
+    const pxPerMeterDoorX = bw / DOOR_PANEL_WIDTH_METERS;
+    const pxPerMeterDoorY = bh / DOOR_PANEL_HEIGHT_METERS;
 
     ctx.fillStyle = "#E5DFCE";
-    ctx.fillRect(0, Q, Q, Q);
+    ctx.fillRect(0, QH, QW, QH);
 
-    // Recessed door seam frame
+    // Recessed door seam frame (aspect-compensated)
+    ctx.save();
+    ctx.translate(bx0, by0);
+    ctx.scale(pxPerMeterDoorX, pxPerMeterDoorY);
+
     ctx.strokeStyle = "#9ca3af";
-    ctx.lineWidth = 5;
-    ctx.strokeRect(bx0 + 6, by0 + 6, bw - 12, bh - 12);
+    ctx.lineWidth = 0.0045;
+    ctx.strokeRect(0.006, 0.006, DOOR_PANEL_WIDTH_METERS - 0.012, DOOR_PANEL_HEIGHT_METERS - 0.012);
     ctx.strokeStyle = "#4b5563";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(bx0 + 10, by0 + 10, bw - 20, bh - 20);
-
-    // Single & twin coin mech red label strips (aligned to lx=-0.11 & lx=+0.08)
-    const [singleLblX, singleLblY] = doorLocalToBlPx(-0.11, 0.675);
-    drawRoundedRectPath(ctx, singleLblX - 42, singleLblY - 12, 84, 24, 3);
-    ctx.fillStyle = "#dc2626";
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "700 14px 'Noto Sans JP', sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("10円玉", singleLblX, singleLblY);
-
-    const [twinLblX, twinLblY] = doorLocalToBlPx(0.08, 0.675);
-    drawRoundedRectPath(ctx, twinLblX - 74, twinLblY - 12, 148, 24, 3);
-    ctx.fillStyle = "#dc2626";
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText("専用メダル", twinLblX, twinLblY);
+    ctx.lineWidth = 0.002;
+    ctx.strokeRect(0.01, 0.01, DOOR_PANEL_WIDTH_METERS - 0.02, DOOR_PANEL_HEIGHT_METERS - 0.02);
 
     // Subtle grime / hand patina around lower-left payout chute area (-0.11, 0.19)
-    const [chuteX, chuteY] = doorLocalToBlPx(-0.11, 0.19);
-    const patina = ctx.createRadialGradient(chuteX, chuteY, 12, chuteX, chuteY, 120);
+    const chuteMx = -0.11 + 0.225;
+    const chuteMy = 0.745 - 0.19;
+    const patina = ctx.createRadialGradient(
+      chuteMx,
+      chuteMy,
+      0.015,
+      chuteMx,
+      chuteMy,
+      0.145,
+    );
     patina.addColorStop(0, "rgba(104, 72, 38, 0.36)");
     patina.addColorStop(0.6, "rgba(120, 88, 52, 0.14)");
     patina.addColorStop(1, "rgba(229, 223, 206, 0)");
     ctx.fillStyle = patina;
-    ctx.fillRect(bx0 + 14, by0 + 250, 240, 226);
+    ctx.fillRect(0.014, 0.38, 0.22, 0.28);
 
-    // Perforated speaker grille (concentric with 3D bezel at +0.10, 0.34)
-    const [spkX, spkY] = doorLocalToBlPx(0.1, 0.34);
-    const spkR = 72;
+    // Single & twin coin mech red label strips (exact 1:1 aspect text!)
+    ctx.save();
+    ctx.scale(0.001, 0.001);
+    const [singleLblMx, singleLblMy] = [(-0.11 + 0.225) * 1000, (0.745 - 0.675) * 1000];
+    drawRoundedRectPath(ctx, singleLblMx - 42, singleLblMy - 13, 84, 26, 4);
+    ctx.fillStyle = "#dc2626";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 15px 'Noto Sans JP', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("10円玉", singleLblMx, singleLblMy);
+
+    const [twinLblMx, twinLblMy] = [(0.08 + 0.225) * 1000, (0.745 - 0.675) * 1000];
+    drawRoundedRectPath(ctx, twinLblMx - 68, twinLblMy - 13, 136, 26, 4);
+    ctx.fillStyle = "#dc2626";
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText("専用メダル", twinLblMx, twinLblMy);
+    ctx.restore();
+
+    // Defect 1 Fix: Perforated speaker grille strictly concentric inside 3D spkRing (r = 0.070m)
+    // Painted backing radius = 0.067m (<= 0.068m), dots radius = 0.003m strictly inside r <= 0.058m!
+    const spkMx = 0.1 + 0.225;
+    const spkMy = 0.745 - 0.34;
+    const spkBackingR = 0.067;
     ctx.beginPath();
-    ctx.arc(spkX, spkY, spkR + 3, 0, Math.PI * 2);
+    ctx.arc(spkMx, spkMy, spkBackingR, 0, Math.PI * 2);
     ctx.fillStyle = "#cbd5e1";
     ctx.fill();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 0.002;
     ctx.strokeStyle = "#64748b";
     ctx.stroke();
 
     ctx.fillStyle = "#1e293b";
-    for (let gy = -spkR + 8; gy <= spkR - 8; gy += 13) {
-      for (let gx = -spkR + 8; gx <= spkR - 8; gx += 13) {
-        if (gx * gx + gy * gy <= (spkR - 8) * (spkR - 8)) {
+    const holeMaxCenterR = 0.055;
+    const holeStep = 0.0115;
+    const holeR = 0.0031;
+    for (let gy = -holeMaxCenterR; gy <= holeMaxCenterR + 1e-6; gy += holeStep) {
+      for (let gx = -holeMaxCenterR; gx <= holeMaxCenterR + 1e-6; gx += holeStep) {
+        if (gx * gx + gy * gy <= holeMaxCenterR * holeMaxCenterR) {
           ctx.beginPath();
-          ctx.arc(spkX + gx, spkY + gy, 3.5, 0, Math.PI * 2);
+          ctx.arc(spkMx + gx, spkMy + gy, holeR, 0, Math.PI * 2);
           ctx.fill();
         }
       }
     }
+    ctx.restore();
 
     // ------------------------------------------------------------------
-    // [BR: x 512..1024, y 512..1024] Right-Side Decals (Teal seal + Rating plates)
+    // [BR: x 1024..2048, y 512..1024] Right-Side Decals (1:1 pixel aspect!)
+    // - Seal (0.11m x 0.11m): u in [0.52, 0.68], v in [0.16, 0.48] -> 327.68 x 327.68 px!
+    // - Plates (0.14m x 0.22m): u in [0.72, 0.86], v in [0.04, 0.48] -> 286.72 x 450.56 px!
     // ------------------------------------------------------------------
-    const rx0 = Q + pad;
-    const ry0 = Q + pad;
-    const rw = Q - pad * 2;
-    const rh = Q - pad * 2;
-
     ctx.fillStyle = "#E8E2D2";
-    ctx.fillRect(Q, Q, Q, Q);
+    ctx.fillRect(QW, QH, QW, QH);
 
-    // Upper-rear teal circular inspection seal
-    const sealX = rx0 + rw * 0.24;
-    const sealY = ry0 + rh * 0.16;
+    // Upper-rear teal circular inspection seal (exact center of u:[0.52,0.68], v:[0.16,0.48])
+    const sealX0 = 0.52 * W;
+    const sealY0 = (1 - 0.48) * H;
+    const sealPxW = (0.68 - 0.52) * W; // 327.68 px
+    const sealPxH = (0.48 - 0.16) * H; // 327.68 px
+    const sealCx = sealX0 + sealPxW * 0.5;
+    const sealCy = sealY0 + sealPxH * 0.5;
+
+    ctx.save();
+    ctx.translate(sealCx, sealCy);
+    ctx.scale(sealPxW / 0.11, sealPxH / 0.11); // exact 1:1 meters (1m = ~2979 px)
     ctx.beginPath();
-    ctx.arc(sealX, sealY, 34, 0, Math.PI * 2);
+    ctx.arc(0, 0, 0.042, 0, Math.PI * 2);
     ctx.fillStyle = "#0d9488";
     ctx.fill();
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 0.0035;
     ctx.strokeStyle = "#f0fdfa";
     ctx.stroke();
+
+    ctx.scale(0.001, 0.001);
     ctx.fillStyle = "#ffffff";
-    ctx.font = "900 16px 'Noto Sans JP', sans-serif";
+    ctx.font = "900 19px 'Noto Sans JP', sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("検査済", sealX, sealY - 7);
-    ctx.font = "700 13px sans-serif";
-    ctx.fillText("PASS", sealX, sealY + 12);
+    ctx.fillText("検査済", 0, -9);
+    ctx.font = "700 15px sans-serif";
+    ctx.fillText("PASS", 0, 14);
+    ctx.restore();
 
-    // Lower-rear serial & rating plates
-    drawRoundedRectPath(ctx, rx0 + 36, ry0 + rh * 0.68, 132, 60, 4);
+    // Lower-rear serial & rating plates (u:[0.72,0.86], v:[0.04,0.48] -> 0.14m x 0.22m)
+    const platesX0 = 0.72 * W;
+    const platesY0 = (1 - 0.48) * H;
+    const platesPxW = (0.86 - 0.72) * W; // 286.72 px
+    const platesPxH = (0.48 - 0.04) * H; // 450.56 px
+
+    ctx.save();
+    ctx.translate(platesX0, platesY0);
+    ctx.scale(platesPxW / 0.14, platesPxH / 0.22); // 1 unit = 1 meter (~2048 px/m)
+
+    drawRoundedRectPath(ctx, 0.006, 0.012, 0.128, 0.088, 0.005);
     ctx.fillStyle = "#cbd5e1";
     ctx.fill();
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 0.0025;
     ctx.strokeStyle = "#334155";
     ctx.stroke();
-    ctx.fillStyle = "#0f172a";
-    ctx.font = "700 13px monospace";
-    ctx.textAlign = "left";
-    ctx.fillText("MODEL: JM-FP", rx0 + 46, ry0 + rh * 0.68 + 20);
-    ctx.fillText("AC 100V 50W", rx0 + 46, ry0 + rh * 0.68 + 42);
 
-    drawRoundedRectPath(ctx, rx0 + 36, ry0 + rh * 0.83, 132, 46, 4);
+    drawRoundedRectPath(ctx, 0.006, 0.116, 0.128, 0.072, 0.005);
     ctx.fillStyle = "#f8fafc";
     ctx.fill();
     ctx.strokeStyle = "#475569";
     ctx.stroke();
+
+    ctx.scale(0.001, 0.001);
+    ctx.fillStyle = "#0f172a";
+    ctx.font = "700 14px monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText("MODEL: JM-FP", 16, 42);
+    ctx.fillText("AC 100V 50W", 16, 70);
+
     ctx.fillStyle = "#1e293b";
-    ctx.font = "700 12px monospace";
-    ctx.fillText("NO. 910428-JP", rx0 + 46, ry0 + rh * 0.83 + 24);
+    ctx.font = "700 13px monospace";
+    ctx.fillText("NO. 910428-JP", 16, 152);
+    ctx.restore();
   }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function createOutcomeGlowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const { canvas, ctx } = createCanvas2D(size, size);
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const half = size / 2;
+    const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+    grad.addColorStop(0.0, "rgba(255, 255, 255, 0.92)");
+    grad.addColorStop(0.35, "rgba(255, 255, 255, 0.56)");
+    grad.addColorStop(0.68, "rgba(255, 255, 255, 0.18)");
+    grad.addColorStop(0.94, "rgba(255, 255, 255, 0)");
+    grad.addColorStop(1.0, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.generateMipmaps = false;
+  texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
   return texture;
@@ -970,6 +1067,7 @@ export interface CabinetTextureBundle {
   faceplateTexture: THREE.CanvasTexture;
   bodyAtlasTexture: THREE.CanvasTexture;
   feverHaloTexture: THREE.CanvasTexture;
+  outcomeGlowTexture: THREE.CanvasTexture;
 }
 
 let cachedCabinetTextures: CabinetTextureBundle | null = null;
@@ -981,6 +1079,7 @@ export function acquireCabinetTextures(): CabinetTextureBundle {
       faceplateTexture: createFaceplateTexture(),
       bodyAtlasTexture: createBodyAtlasTexture(),
       feverHaloTexture: createFeverHaloTexture(),
+      outcomeGlowTexture: createOutcomeGlowTexture(),
     };
   }
   cabinetTextureRefCount += 1;
@@ -997,6 +1096,7 @@ export function releaseCabinetTextures(): void {
     cachedCabinetTextures.faceplateTexture.dispose();
     cachedCabinetTextures.bodyAtlasTexture.dispose();
     cachedCabinetTextures.feverHaloTexture.dispose();
+    cachedCabinetTextures.outcomeGlowTexture.dispose();
     cachedCabinetTextures = null;
   }
 }
@@ -1078,12 +1178,18 @@ export class HintLcdAtlasCanvas {
     this.texture = texture;
   }
 
-  public updateMachines(machines: readonly MachineState[]): boolean {
+  public updateMachines(
+    machines: readonly MachineState[],
+    maxSlots: number = HINT_LCD_MAX_SLOTS,
+  ): boolean {
     if (this.disposed) return false;
+    const safeLimit = Number.isFinite(maxSlots)
+      ? Math.max(0, Math.min(HINT_LCD_MAX_SLOTS, Math.floor(maxSlots)))
+      : HINT_LCD_MAX_SLOTS;
     let dirty = false;
 
     for (let slotIndex = 0; slotIndex < HINT_LCD_MAX_SLOTS; slotIndex++) {
-      const machine = machines[slotIndex];
+      const machine = slotIndex < safeLimit ? machines[slotIndex] : undefined;
       const signature = machine
         ? [
             machine.id,
