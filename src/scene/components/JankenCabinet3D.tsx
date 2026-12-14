@@ -553,11 +553,26 @@ interface CabinetBankResources {
   wedgeGeo: THREE.RingGeometry;
   lampGeo: THREE.PlaneGeometry;
   chassisMat: THREE.MeshStandardMaterial;
+  chassisDepthMat: THREE.MeshDepthMaterial;
   panelsMat: THREE.MeshStandardMaterial;
   trimMat: THREE.MeshStandardMaterial;
   faceplateMat: THREE.MeshStandardMaterial;
   raycastProxyMat: THREE.MeshBasicMaterial;
   outcomeGlowTex: THREE.CanvasTexture;
+}
+
+function clearShadowDepthMap(
+  _renderer: THREE.WebGLRenderer,
+  _scene: THREE.Scene,
+  _camera: THREE.Camera,
+  _shadowCamera: THREE.Camera,
+  _geometry: THREE.BufferGeometry,
+  depthMaterial: THREE.Material,
+  _group: THREE.Group,
+): void {
+  if ("map" in depthMaterial && depthMaterial.map !== null) {
+    (depthMaterial as THREE.MeshDepthMaterial).map = null;
+  }
 }
 
 function buildFaceplateWorldMatrix(slot: SlotTransform): THREE.Matrix4 {
@@ -628,6 +643,9 @@ export function JankenCabinetBank3D({
       roughness: 0.62,
       metalness: 0.12,
     });
+    // Dedicated opaque depth material (default BasicDepthPacking for WebGL2 DepthTexture shadow maps)
+    // isolates chassis shadow passes from Three.js's global _depthMaterial singleton uniform cache.
+    const chassisDepthMat = new THREE.MeshDepthMaterial();
     const panelsMat = new THREE.MeshStandardMaterial({
       color: "#f1f4f8",
       map: texBundle.bodyAtlasTexture,
@@ -658,6 +676,7 @@ export function JankenCabinetBank3D({
       wedgeGeo,
       lampGeo,
       chassisMat,
+      chassisDepthMat,
       panelsMat,
       trimMat,
       faceplateMat,
@@ -673,6 +692,8 @@ export function JankenCabinetBank3D({
       buttonGeo.dispose();
       wedgeGeo.dispose();
       lampGeo.dispose();
+      chassisDepthMat.map = null;
+      chassisDepthMat.dispose();
       chassisMat.map = null;
       panelsMat.map = null;
       faceplateMat.map = null;
@@ -940,6 +961,8 @@ export function JankenCabinetBank3D({
         ref={chassisRef}
         name="janken-cabinet-chassis-pool"
         args={[resources.chassisGeo, resources.chassisMat, safeCap]}
+        customDepthMaterial={resources.chassisDepthMat}
+        onBeforeShadow={clearShadowDepthMap}
         castShadow
         receiveShadow
         frustumCulled={false}

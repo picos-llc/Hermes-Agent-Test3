@@ -153,7 +153,7 @@ function isPointInsideChassisProfile(x: number, y: number, z: number): boolean {
     const deckSlope = (16 * Math.PI) / 180;
     const yLimit =
       z <= 0.185
-        ? Math.min(1.48, 0.87141 + (0.185 - z) * Math.tan(faceSlope))
+        ? Math.min(1.48, 0.87141 + (0.185 - z) / Math.tan(faceSlope))
         : 0.8393 + (0.29696 - z) * Math.tan(deckSlope);
     return y < yLimit - 1e-4;
   }
@@ -1046,5 +1046,117 @@ describe("JankenCabinet3D, LedHandMatrix3D, CoinBurstPool3D & CabinetMods3D", ()
       });
       expect(getCabinetTextureRefCount()).toBe(0);
     }
+  });
+
+  it("isolates janken-cabinet-chassis-pool shadow passes with a dedicated BasicDepthPacking MeshDepthMaterial, clears map in onBeforeShadow, and disposes cleanly on StrictMode unmount", async () => {
+    const machines10 = Array.from({ length: 10 }, (_, i) =>
+      makeMaxedMachine(i + 1),
+    );
+    const { root, mockGl } = createHeadlessR3FRoot();
+    let scene!: THREE.Scene;
+    let depthMat!: THREE.MeshDepthMaterial;
+    let depthDisposeSpy!: ReturnType<typeof vi.spyOn>;
+
+    try {
+      await r3fAct(async () => {
+        root.configure({
+          gl: mockGl as never,
+          size: { width: 1280, height: 720, top: 0, left: 0 },
+          frameloop: "never",
+          onCreated: (state) => {
+            scene = state.scene;
+          },
+        });
+        root.render(
+          createElement(
+            StrictMode,
+            null,
+            createElement(JankenCabinetBank3D, {
+              machines: [machines10[0]],
+              capacity: 1,
+              includeLedAndMods: false,
+            }),
+          ),
+        );
+      });
+
+      const chassisPool = scene.getObjectByName(
+        "janken-cabinet-chassis-pool",
+      ) as THREE.InstancedMesh | undefined;
+      expect(chassisPool).toBeDefined();
+      expect(chassisPool!.castShadow).toBe(true);
+
+      const chassisMat = chassisPool!.material as THREE.MeshStandardMaterial;
+      expect(chassisMat.map).toBeInstanceOf(THREE.CanvasTexture);
+
+      expect(chassisPool!.customDepthMaterial).toBeInstanceOf(
+        THREE.MeshDepthMaterial,
+      );
+      depthMat = chassisPool!.customDepthMaterial as THREE.MeshDepthMaterial;
+      expect(depthMat.depthPacking).toBe(THREE.BasicDepthPacking);
+      expect(depthMat.map).toBeNull();
+      expect(getCabinetTextureRefCount()).toBe(1);
+
+      const cam = new THREE.PerspectiveCamera(68, 1280 / 720, 0.08, 120);
+      const shadowCam = new THREE.OrthographicCamera(-9, 9, 7, -7, 0.5, 26);
+
+      // Simulate Three.js r187 WebGLShadowMap.getDepthMaterial copying material.map onto result
+      // immediately before calling object.onBeforeShadow(...).
+      depthMat.map = chassisMat.map;
+      expect(depthMat.map).toBe(chassisMat.map);
+      chassisPool!.onBeforeShadow(
+        mockGl as never,
+        scene,
+        cam,
+        shadowCam,
+        chassisPool!.geometry,
+        depthMat,
+        null as never,
+      );
+      expect(depthMat.map).toBeNull();
+
+      // Dynamic capacity resize recreates InstancedMesh; customDepthMaterial & onBeforeShadow must stay attached
+      await r3fAct(async () => {
+        root.render(
+          createElement(
+            StrictMode,
+            null,
+            createElement(JankenCabinetBank3D, {
+              machines: machines10,
+              capacity: 10,
+              includeLedAndMods: false,
+            }),
+          ),
+        );
+      });
+      const resizedPool = scene.getObjectByName(
+        "janken-cabinet-chassis-pool",
+      ) as THREE.InstancedMesh | undefined;
+      expect(resizedPool).toBeDefined();
+      expect(resizedPool!.customDepthMaterial).toBe(depthMat);
+      depthMat.map = chassisMat.map;
+      resizedPool!.onBeforeShadow(
+        mockGl as never,
+        scene,
+        cam,
+        shadowCam,
+        resizedPool!.geometry,
+        depthMat,
+        null as never,
+      );
+      expect(depthMat.map).toBeNull();
+
+      // Also verify unmount cleanup clears map even if populated and disposes chassisDepthMat exactly once
+      depthDisposeSpy = vi.spyOn(depthMat, "dispose");
+      depthMat.map = chassisMat.map;
+    } finally {
+      await r3fAct(async () => {
+        root.unmount();
+      });
+    }
+
+    expect(depthDisposeSpy).toHaveBeenCalledTimes(1);
+    expect(depthMat.map).toBeNull();
+    expect(getCabinetTextureRefCount()).toBe(0);
   });
 });
