@@ -4,3 +4,5 @@ dist/
 *.local
 *.tsbuildinfo
 .agents/teamwork/
+__pycache__/
+*.pyc
